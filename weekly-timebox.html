@@ -1,0 +1,3255 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>週のタイムボックス</title>
+<style>
+  :root {
+    --accent: #0F6CBD;
+    --accent-hover: #115EA3;
+    --text: #242424;
+    --text-sub: #616161;
+    --line: #E0E0E0;
+    --line-soft: #F0F0F0;
+    --bg: #FFFFFF;
+    --bg-app: #F5F5F5;
+    --bg-weekend: #FAFAFA;
+    --hour: 48px;
+    --axis: 56px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: "Segoe UI", "Yu Gothic UI", "Meiryo UI", sans-serif;
+    font-size: 14px;
+    color: var(--text);
+    background: var(--bg-app);
+  }
+  button { font: inherit; color: inherit; }
+  #app { display: flex; flex-direction: column; height: 100vh; }
+
+  /* ツールバー */
+  .toolbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 8px 16px; background: var(--bg); border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+  }
+  .nav { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .icon-btn {
+    width: 32px; height: 32px; border: none; background: transparent; border-radius: 4px;
+    display: grid; place-items: center; cursor: pointer;
+  }
+  .icon-btn:hover:not(:disabled) { background: #F0F0F0; }
+  .icon-btn:disabled { color: #C7C7C7; cursor: default; }
+  .week-name {
+    font-size: 18px; font-weight: 600; border: none; background: transparent;
+    padding: 4px 8px; border-radius: 4px; cursor: text; max-width: 320px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .week-name:hover { background: #F0F0F0; }
+  .week-name-input {
+    font: inherit; font-size: 18px; font-weight: 600; padding: 3px 7px; width: 220px;
+    border: 1px solid var(--accent); border-radius: 4px; outline: none;
+  }
+  .week-pos { color: var(--text-sub); font-size: 12px; margin-left: 4px; white-space: nowrap; }
+  .hint { color: var(--text-sub); font-size: 12px; margin-left: 16px; white-space: nowrap; }
+  .actions { display: flex; align-items: center; gap: 8px; }
+  .btn {
+    height: 32px; padding: 0 12px; border: 1px solid #D1D1D1; background: var(--bg);
+    border-radius: 4px; cursor: pointer; white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { background: #F5F5F5; border-color: #C7C7C7; }
+  .btn:disabled { color: #BDBDBD; cursor: default; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn.primary:disabled { background: #C7C7C7; border-color: #C7C7C7; color: #fff; }
+  .btn.danger { color: #C50F1F; border-color: #E6A1A8; }
+  .btn.danger:hover:not(:disabled) { background: #FDF3F4; border-color: #D13438; }
+  .sep { width: 1px; height: 20px; background: var(--line); }
+
+  /* 警告の帯 */
+  .banner {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    padding: 8px 16px; background: #FFF4CE; color: #3B2E00;
+    border-bottom: 1px solid #F2D78A; font-size: 13px;
+  }
+  .banner[hidden] { display: none; }
+  #bannerText { flex: 1; }
+  .banner-actions { display: flex; gap: 8px; }
+  .banner-actions .btn { height: 28px; font-size: 13px; }
+  #bannerClose { border: none; background: none; cursor: pointer; font-size: 16px; line-height: 1; }
+  #bannerClose[hidden] { display: none; }
+
+  /* 予定表 */
+  .calendar { flex: 1; min-height: 0; background: var(--bg); }
+  body.loading .calendar, body.loading .week-name, body.loading .week-pos { visibility: hidden; }
+  .scroller { height: 100%; overflow-y: auto; }
+  .cal-head {
+    position: sticky; top: 0; z-index: 5;
+    display: grid; grid-template-columns: var(--axis) repeat(7, minmax(0, 1fr));
+    background: var(--bg); border-bottom: 1px solid var(--line);
+  }
+  .day-head {
+    padding: 8px 8px 6px; border-left: 1px solid var(--line);
+    display: flex; align-items: baseline; gap: 8px; min-width: 0;
+  }
+  .dow { font-size: 16px; font-weight: 600; }
+  .total { font-size: 12px; color: var(--text-sub); white-space: nowrap; }
+  .cal-body { display: grid; grid-template-columns: var(--axis) minmax(0, 1fr); }
+  .time-axis { position: relative; height: calc(var(--hour) * 24); }
+  .time-label {
+    position: absolute; right: 8px; font-size: 11px; color: var(--text-sub);
+    transform: translateY(-50%);
+  }
+  .days {
+    position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
+    height: calc(var(--hour) * 24); user-select: none; touch-action: none;
+  }
+  .day-col {
+    position: relative; border-left: 1px solid var(--line);
+    background-image:
+      linear-gradient(to bottom, var(--line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--line-soft) 1px, transparent 1px);
+    background-size: 100% var(--hour), 100% calc(var(--hour) / 2);
+  }
+  .day-col.weekend { background-color: var(--bg-weekend); }
+
+  /* タスクの枠 */
+  .box {
+    position: absolute; border-radius: 4px; overflow: hidden; cursor: grab;
+    background: color-mix(in srgb, var(--c) 16%, white);
+    border-left: 4px solid var(--c);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 28%, white);
+    padding: 2px 22px 2px 6px; font-size: 12px; line-height: 1.35;
+  }
+  .box.selected {
+    box-shadow: 0 0 0 2px var(--c), 0 2px 8px rgba(0, 0, 0, .2);
+    z-index: 2;
+  }
+  .box.dragging { opacity: .35; }
+  .box-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .box-title.untitled { color: var(--text-sub); font-weight: 400; }
+  .box-time { color: var(--text-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .box.compact {
+    display: flex; align-items: center; gap: 6px; padding-top: 0; padding-bottom: 0;
+    font-size: 10.5px; line-height: 1;
+  }
+  .box.compact .box-title { flex: 0 1 auto; min-width: 0; }
+  .box.compact .box-time { flex: 0 0 auto; }
+  .box.done { opacity: .55; }
+  .box.done .box-title { text-decoration: line-through; }
+  .done-toggle {
+    position: absolute; top: 3px; right: 3px; width: 16px; height: 16px; padding: 0;
+    border: 1.5px solid var(--c); border-radius: 50%; background: #fff;
+    display: grid; place-items: center; cursor: pointer;
+  }
+  .done-toggle svg { width: 10px; height: 10px; visibility: hidden; }
+  .box.done .done-toggle { background: var(--c); }
+  .box.done .done-toggle svg { visibility: visible; }
+  .box.compact .done-toggle { width: 11px; height: 11px; top: 50%; transform: translateY(-50%); }
+  .box.compact .done-toggle svg { width: 8px; height: 8px; }
+  .resize-handle { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; cursor: ns-resize; }
+  .box.compact .resize-handle { height: 3px; }
+  .ghost {
+    position: absolute; z-index: 4; pointer-events: none; border-radius: 4px;
+    background: color-mix(in srgb, var(--c) 28%, white);
+    border: 2px dashed var(--c); padding: 1px 6px; font-size: 12px; line-height: 1.35;
+    overflow: hidden;
+  }
+  .ghost .box-title { font-weight: 600; }
+
+  /* 画面の上に開く画面（編集・一覧・確認） */
+  .overlay {
+    position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .32);
+    display: grid; place-items: center; padding: 16px;
+  }
+  .dialog {
+    background: #fff; border-radius: 8px; box-shadow: 0 8px 32px rgba(0, 0, 0, .24);
+    width: min(480px, 100%); max-height: calc(100vh - 32px); overflow: auto; padding: 20px 24px;
+  }
+  .dialog.wide { width: min(640px, 100%); }
+  .dialog h2 { font-size: 18px; margin: 0 0 16px; }
+  .dialog p { margin: 0 0 12px; line-height: 1.6; }
+  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+  .field-label { font-size: 12px; color: var(--text-sub); }
+  .dialog input[type="text"], .dialog textarea, .dialog select {
+    font: inherit; padding: 6px 8px; border: 1px solid #D1D1D1; border-radius: 4px; background: #fff;
+  }
+  .dialog textarea { resize: vertical; min-height: 64px; }
+  .dialog input:focus-visible, .dialog textarea:focus-visible, .dialog select:focus-visible,
+  .dialog button:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 1px;
+  }
+  .time-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .error-text { color: #C50F1F; font-size: 12px; min-height: 16px; margin: -6px 0 6px; }
+  .swatches { display: flex; gap: 10px; }
+  .swatch {
+    appearance: none; width: 24px; height: 24px; margin: 0; border-radius: 50%;
+    background: var(--c); cursor: pointer; border: none;
+  }
+  .swatch:checked { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--c); }
+  .check-row { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .dialog-actions { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+  .dialog-actions .spacer { flex: 1; }
+
+  /* 大きな編集画面：上段（完了・タスク名・×）、2段目（曜日・時刻・色）、本体（メモ 3：経過記録 2）、下段 */
+  .dialog.editor {
+    width: min(1120px, 100vw - 48px); height: min(820px, 100vh - 48px); max-height: none;
+    padding: 0; overflow: hidden; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto;
+  }
+  .ed-head { padding: 14px 20px 4px; }
+  .dialog h2.ed-caption { font-size: 12px; font-weight: 400; color: var(--text-sub); margin: 0 0 2px 8px; }
+  .ed-title-row { display: flex; align-items: center; gap: 12px; }
+  .ed-done { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-sub); white-space: nowrap; cursor: pointer; }
+  .dialog input.ed-title {
+    flex: 1; min-width: 0; font-size: 20px; font-weight: 600; padding: 4px 8px; border-color: transparent;
+  }
+  .dialog input.ed-title:hover { border-color: #D1D1D1; }
+  .dialog input.ed-title:focus { border-color: var(--accent); outline: none; }
+  .ed-x { font-size: 20px; line-height: 1; }
+  .ed-meta { display: flex; align-items: center; gap: 8px 20px; flex-wrap: wrap; padding: 6px 20px 12px; }
+  .ed-meta .error-text { margin: 0; min-height: 0; }
+  .ed-body { display: grid; grid-template-columns: 3fr 2fr; min-height: 0; border-top: 1px solid var(--line); }
+  .memo-pane {
+    display: flex; flex-direction: column; min-height: 0; min-width: 0;
+    padding: 10px 16px 12px 20px; border-right: 1px solid var(--line);
+  }
+  .pane-label { font-size: 12px; color: var(--text-sub); margin-bottom: 6px; }
+  .rt-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-bottom: 6px; }
+  .rt-btn {
+    min-width: 30px; height: 28px; padding: 0 6px; border: 1px solid transparent; border-radius: 4px;
+    background: transparent; cursor: pointer; font-size: 13px;
+  }
+  .rt-btn:hover { background: #F0F0F0; }
+  .rt-btn[aria-pressed="true"] { background: #E1EDF9; border-color: #B4D2F0; }
+  .rt-sep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
+  .rt-sub { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  .rt-sub[hidden] { display: none; }
+  .rt-sub input[type="text"] { flex: 1; min-width: 160px; }
+  .rt-color {
+    width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid #fff;
+    box-shadow: 0 0 0 1px #C7C7C7; background: var(--c); cursor: pointer;
+  }
+  .memo {
+    flex: 1; min-height: 0; overflow: auto; border: 1px solid #D1D1D1; border-radius: 4px;
+    padding: 10px 12px; line-height: 1.6; outline: none; overflow-wrap: anywhere; cursor: text;
+  }
+  .memo:focus { border-color: var(--accent); }
+  .memo:empty::before { content: attr(data-placeholder); color: #9E9E9E; }
+  .memo h3 { font-size: 16px; margin: 10px 0 4px; }
+  .memo p { margin: 0 0 6px; }
+  .memo ul, .memo ol { margin: 4px 0; padding-left: 24px; }
+  .memo a { color: var(--accent); }
+  .memo table { border-collapse: collapse; margin: 6px 0; }
+  .memo td, .memo th { border: 1px solid #C7C7C7; padding: 3px 8px; vertical-align: top; min-width: 2em; }
+  .memo th { background: #F5F5F5; font-weight: 600; }
+  .memo pre {
+    white-space: pre-wrap; background: #F5F5F5; border-radius: 4px; padding: 8px 10px; margin: 6px 0;
+    font-family: Consolas, "BIZ UDGothic", monospace; font-size: 13px; line-height: 1.5;
+  }
+  .memo code { font-family: Consolas, "BIZ UDGothic", monospace; background: #F5F5F5; border-radius: 3px; padding: 0 3px; }
+  .memo pre code { background: none; padding: 0; }
+  .memo blockquote { margin: 6px 0; padding: 2px 12px; border-left: 3px solid #C7C7C7; color: var(--text-sub); }
+  .memo hr { border: none; border-top: 1px solid var(--line); margin: 10px 0; }
+  .memo img { max-width: 100%; max-height: 480px; vertical-align: bottom; border-radius: 2px; cursor: zoom-in; }
+  img.img-missing { cursor: default; }
+  .log-images { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .log-thumb {
+    max-width: 160px; max-height: 120px; border: 1px solid var(--line); border-radius: 4px;
+    background: #fff; cursor: zoom-in;
+  }
+  .log-attach { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+  .log-attach[hidden] { display: none; }
+  .attach-item { position: relative; }
+  .attach-item img {
+    display: block; width: 64px; height: 64px; object-fit: cover;
+    border: 1px solid var(--line); border-radius: 4px; background: #fff;
+  }
+  .attach-x {
+    position: absolute; top: -7px; right: -7px; width: 20px; height: 20px; padding: 0;
+    border: 1px solid #C7C7C7; border-radius: 50%; background: #fff; color: var(--text);
+    font-size: 12px; line-height: 18px; cursor: pointer;
+  }
+  .attach-x:hover { background: #F0F0F0; }
+  .img-viewer {
+    position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, .8);
+    display: flex; align-items: center; justify-content: center; cursor: zoom-out;
+  }
+  .img-viewer:focus { outline: none; }
+  .img-viewer img {
+    max-width: calc(100vw - 48px); max-height: calc(100vh - 48px);
+    background: #fff; box-shadow: 0 8px 32px rgba(0, 0, 0, .5);
+  }
+  .memo ul.checklist { list-style: none; padding-left: 2px; }
+  .memo ul.checklist > li { position: relative; padding-left: 24px; }
+  .memo ul.checklist > li::before {
+    content: ''; position: absolute; left: 2px; top: .3em; width: 14px; height: 14px;
+    border: 1.5px solid #8A8A8A; border-radius: 3px; background: #fff; cursor: pointer;
+  }
+  .memo ul.checklist > li[data-checked="true"] { color: var(--text-sub); text-decoration: line-through; }
+  .memo ul.checklist > li[data-checked="true"]::before {
+    border-color: var(--accent); background: var(--accent) center / 10px no-repeat
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 5 8.6l4.6-5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+  .log-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: #FAFAFA; padding: 10px 20px 12px 16px; }
+  .log-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 8px; }
+  .log-empty { margin: auto 0; color: var(--text-sub); font-size: 12px; text-align: center; line-height: 1.6; }
+  .log-item { position: relative; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+  .log-meta { font-size: 11px; color: var(--text-sub); margin-bottom: 2px; }
+  .log-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+  .log-text a { color: var(--accent); }
+  .log-actions { position: absolute; top: 4px; right: 6px; display: flex; gap: 4px; opacity: 0; }
+  .log-item:hover .log-actions, .log-item:focus-within .log-actions { opacity: 1; }
+  .log-actions button { border: none; background: #F0F0F0; border-radius: 4px; font-size: 11px; padding: 2px 6px; cursor: pointer; }
+  .log-actions button:hover { background: #E0E0E0; }
+  .dialog textarea.log-edit, .dialog textarea.log-input { width: 100%; min-height: 40px; max-height: 160px; resize: none; line-height: 1.5; }
+  .log-compose { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .log-compose-row { display: flex; align-items: center; gap: 8px; }
+  .log-hint { flex: 1; font-size: 11px; color: var(--text-sub); }
+  .ed-foot { display: flex; align-items: center; gap: 12px; padding: 10px 20px; border-top: 1px solid var(--line); }
+  .ed-foot .spacer { flex: 1; }
+  .ed-status { font-size: 12px; color: var(--text-sub); }
+  .box-log { display: inline-flex; align-items: center; gap: 2px; margin-left: 6px; }
+  .box-log svg { width: 11px; height: 11px; }
+  @media (max-width: 760px) {
+    .ed-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
+    .memo-pane { border-right: none; border-bottom: 1px solid var(--line); }
+  }
+
+  /* 画面下の通知 */
+  .dialog .note { color: var(--text-sub); font-size: 12px; }
+  .btn.small { height: 26px; padding: 0 10px; font-size: 12px; }
+  .btn.danger-fill { background: #C50F1F; border-color: #C50F1F; color: #fff; }
+  .btn.danger-fill:hover:not(:disabled) { background: #A80E1B; border-color: #A80E1B; }
+  .week-list-scroll { max-height: 50vh; overflow: auto; border: 1px solid var(--line); border-radius: 4px; }
+  .week-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .week-table th, .week-table td {
+    padding: 6px 10px; border-bottom: 1px solid var(--line-soft); text-align: left; vertical-align: middle;
+  }
+  .week-table th {
+    position: sticky; top: 0; background: #FAFAFA; font-weight: 600; color: var(--text-sub); font-size: 12px;
+  }
+  .week-table .num { text-align: right; white-space: nowrap; }
+  .week-table .wl-name { word-break: break-all; }
+  .week-table tr.current td { background: #EBF3FC; }
+  .week-table .chk { width: 32px; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 30;
+    background: #242424; color: #fff; border-radius: 6px; padding: 10px 16px;
+    display: flex; align-items: center; gap: 16px; box-shadow: 0 4px 16px rgba(0, 0, 0, .3);
+    max-width: calc(100vw - 32px);
+  }
+  .toast[hidden] { display: none; }
+  .toast button {
+    background: none; border: none; color: #9CCBF5; font-weight: 600; cursor: pointer; padding: 0;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="toolbar">
+    <div class="nav">
+      <button class="icon-btn" id="prevWeek" title="前の週" aria-label="前の週">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button class="week-name" id="weekName" title="クリックして名前を変更"></button>
+      <input class="week-name-input" id="weekNameInput" type="text" maxlength="40" aria-label="週の名前" hidden>
+      <button class="icon-btn" id="nextWeek" title="次の週" aria-label="次の週">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <span class="week-pos" id="weekPos"></span>
+      <span class="hint">ドラッグで追加・ダブルクリックで編集・Deleteで削除</span>
+    </div>
+    <div class="actions">
+      <button class="btn" id="addWeek">＋ 週を追加</button>
+      <button class="btn" id="openWeekList">週の一覧</button>
+      <span class="sep"></span>
+      <button class="btn" id="exportBtn" title="全データをJSONファイルに保存">書き出し</button>
+      <button class="btn" id="importBtn" title="書き出したJSONファイルからデータを戻す">読み込み</button>
+      <input type="file" id="importFile" accept=".json,application/json" hidden>
+    </div>
+  </header>
+  <div class="banner" id="banner" role="status" hidden>
+    <span id="bannerText"></span>
+    <span class="banner-actions" id="bannerActions"></span>
+    <button id="bannerClose" title="閉じる" aria-label="閉じる">×</button>
+  </div>
+  <main class="calendar">
+    <div class="scroller" id="scroller">
+      <div class="cal-head" id="calHead"></div>
+      <div class="cal-body">
+        <div class="time-axis" id="timeAxis"></div>
+        <div class="days" id="days"></div>
+      </div>
+    </div>
+  </main>
+</div>
+<div class="toast" id="toast" role="status" hidden>
+  <span id="toastText"></span>
+  <button id="toastAction"></button>
+</div>
+<script id="tb-core">
+globalThis.TBCore = (() => {
+  'use strict';
+
+  const SLOT = 15;        // 時刻をそろえる単位（分）
+  const DAY_MIN = 1440;   // 一日の長さ（分）
+  const DAYS = ['月', '火', '水', '木', '金', '土', '日'];
+  const COLORS = {
+    blue: '#0F6CBD',
+    green: '#13A10E',
+    orange: '#F7630C',
+    red: '#D13438',
+    purple: '#8764B8',
+    gray: '#69797E',
+  };
+  const DEFAULT_COLOR = 'blue';
+
+  // ---- 時刻 ----
+
+  function snap(min, step = SLOT) {
+    return Math.round(min / step) * step;
+  }
+
+  // 0 ≤ start < end ≤ 1440 とし、長さは最低 SLOT 分にする。
+  function clampRange(start, end) {
+    const s = Math.max(0, Math.min(start, DAY_MIN - SLOT));
+    const e = Math.min(DAY_MIN, Math.max(end, s + SLOT));
+    return { start: s, end: e };
+  }
+
+  function clampDay(day) {
+    const d = Math.round(Number(day));
+    if (!Number.isFinite(d)) return 0;
+    return Math.max(0, Math.min(6, d));
+  }
+
+  function formatTime(min) {
+    const h = Math.floor(min / 60);
+    const m = min % 60;
+    return h + ':' + String(m).padStart(2, '0');
+  }
+
+  function formatDuration(min) {
+    if (!min) return '';
+    const h = Math.floor(min / 60);
+    const m = min % 60;
+    if (h === 0) return m + 'm';
+    return h + 'h' + (m ? m + 'm' : '');
+  }
+
+  let idSeq = 0;
+  function newId() {
+    idSeq += 1;
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + idSeq.toString(36);
+  }
+
+  // ---- タスクの枠 ----
+
+  function findIndex(week, id) {
+    return week.boxes.findIndex((b) => b.id === id);
+  }
+
+  function createBox(week, init) {
+    const r = clampRange(init.start, init.end);
+    const box = {
+      id: newId(),
+      day: clampDay(init.day),
+      start: r.start,
+      end: r.end,
+      title: String(init.title ?? ''),
+      memo: String(init.memo ?? ''),
+      color: Object.hasOwn(COLORS, init.color) ? init.color : DEFAULT_COLOR,
+      done: Boolean(init.done),
+      log: [],
+    };
+    week.boxes.push(box);
+    return box;
+  }
+
+  function updateBox(week, id, patch) {
+    const box = week.boxes[findIndex(week, id)];
+    if (!box) return null;
+    if ('title' in patch) box.title = String(patch.title);
+    if ('memo' in patch) box.memo = String(patch.memo);
+    if ('color' in patch && Object.hasOwn(COLORS, patch.color)) box.color = patch.color;
+    if ('done' in patch) box.done = Boolean(patch.done);
+    if ('day' in patch) box.day = clampDay(patch.day);
+    const r = clampRange(patch.start ?? box.start, patch.end ?? box.end);
+    box.start = r.start;
+    box.end = r.end;
+    return box;
+  }
+
+  // 長さを保ったまま移動する。一日の外にはみ出す場合は、収まる位置までずらす。
+  function moveBox(week, id, day, start) {
+    const box = week.boxes[findIndex(week, id)];
+    if (!box) return null;
+    const dur = box.end - box.start;
+    const s = Math.max(0, Math.min(start, DAY_MIN - dur));
+    box.day = clampDay(day);
+    box.start = s;
+    box.end = s + dur;
+    return box;
+  }
+
+  function removeBox(week, id) {
+    const index = findIndex(week, id);
+    if (index < 0) return null;
+    const [box] = week.boxes.splice(index, 1);
+    return { box, index };
+  }
+
+  function restoreBox(week, removed) {
+    const index = Math.max(0, Math.min(removed.index, week.boxes.length));
+    week.boxes.splice(index, 0, removed.box);
+  }
+
+  function dayTotals(week) {
+    const totals = [0, 0, 0, 0, 0, 0, 0];
+    for (const b of week.boxes) totals[b.day] += b.end - b.start;
+    return totals;
+  }
+
+  // 同じ曜日の枠の横位置を決める。重なりが続く範囲（クラスター）ごとに列を割り当て、
+  // クラスター内の枠はすべて、そのクラスターの列数で幅を割る。
+  function layoutDay(boxes) {
+    const sorted = [...boxes].sort((a, b) => a.start - b.start || b.end - a.end);
+    const result = {};
+    let cluster = [];
+    let columns = [];   // 各列の最後の終了時刻
+    let clusterEnd = -1;
+
+    const closeCluster = () => {
+      for (const b of cluster) result[b.id].cols = columns.length;
+      cluster = [];
+      columns = [];
+    };
+
+    for (const b of sorted) {
+      if (cluster.length && b.start >= clusterEnd) {
+        closeCluster();
+        clusterEnd = -1;
+      }
+      let col = columns.findIndex((end) => end <= b.start);
+      if (col < 0) {
+        col = columns.length;
+        columns.push(b.end);
+      } else {
+        columns[col] = b.end;
+      }
+      result[b.id] = { col, cols: 0 };
+      cluster.push(b);
+      clusterEnd = Math.max(clusterEnd, b.end);
+    }
+    if (cluster.length) closeCluster();
+    return result;
+  }
+
+  // ---- 画像 ----
+
+  // 画像そのものは IndexedDB に別に保存し、メモ（<img data-img="ID">）と経過記録（images）は ID だけを持つ。
+  const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+  const IMAGE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+  const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
+
+  function isImageId(s) {
+    return typeof s === 'string' && IMAGE_ID_RE.test(s);
+  }
+
+  // 状態から参照されている画像の ID をすべて集める（書き出しと、使われなくなった画像の掃除に使う）。
+  function collectImageIds(state) {
+    const ids = new Set();
+    for (const w of state.weeks || []) {
+      for (const b of w.boxes || []) {
+        for (const m of String(b.memo || '').matchAll(/data-img="([^"]*)"/g)) {
+          if (isImageId(m[1])) ids.add(m[1]);
+        }
+        for (const e of b.log || []) for (const id of e.images || []) if (isImageId(id)) ids.add(id);
+      }
+    }
+    return ids;
+  }
+
+  // 書き出しファイルの images（{ ID: { type, data（Base64） } }）を検査する。無ければ空。
+  function normalizeImages(obj) {
+    if (obj === undefined) return { ok: true, images: {} };
+    const fail = { ok: false, error: '画像のデータが正しくありません。' };
+    if (!isObject(obj)) return fail;
+    const images = {};
+    for (const [id, v] of Object.entries(obj)) {
+      if (!isImageId(id) || !isObject(v) || !IMAGE_TYPES.includes(v.type)) return fail;
+      if (typeof v.data !== 'string' || !v.data || v.data.length % 4 !== 0 || !BASE64_RE.test(v.data)) return fail;
+      images[id] = { type: v.type, data: v.data };
+    }
+    return { ok: true, images };
+  }
+
+  // ---- 経過記録 ----
+
+  function findLogIndex(box, id) {
+    return Array.isArray(box.log) ? box.log.findIndex((e) => e.id === id) : -1;
+  }
+
+  // 前後の空白を除いて追加する。images は添付した画像の ID の配列。文字も画像も無ければ追加せず null。
+  function addLog(box, text, now, images = []) {
+    const t = String(text ?? '').trim();
+    const imgs = Array.isArray(images) ? images.filter(isImageId) : [];
+    if (!t && !imgs.length) return null;
+    if (!Array.isArray(box.log)) box.log = [];
+    const entry = { id: newId(), at: now, text: t };
+    if (imgs.length) entry.images = [...imgs];
+    box.log.push(entry);
+    return entry;
+  }
+
+  // 文字を書き換える。画像の付いた記録は文字を空にしてもよい。
+  function updateLog(box, id, text, now) {
+    const entry = box.log?.[findLogIndex(box, id)];
+    const t = String(text ?? '').trim();
+    if (!entry || (!t && !(entry.images && entry.images.length))) return null;
+    entry.text = t;
+    entry.editedAt = now;
+    return entry;
+  }
+
+  function removeLog(box, id) {
+    const index = findLogIndex(box, id);
+    if (index < 0) return null;
+    const [entry] = box.log.splice(index, 1);
+    return { entry, index };
+  }
+
+  function restoreLog(box, removed) {
+    if (!Array.isArray(box.log)) box.log = [];
+    const index = Math.max(0, Math.min(removed.index, box.log.length));
+    box.log.splice(index, 0, removed.entry);
+  }
+
+  // 経過記録の日時。同じ年なら「12/12 14:05」、違う年なら「2025/12/12 14:05」（ローカル時刻）。
+  function formatLogTime(at, now) {
+    const d = new Date(at);
+    const md = `${d.getMonth() + 1}/${d.getDate()}`;
+    const time = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const sameYear = d.getFullYear() === new Date(now).getFullYear();
+    return (sameYear ? md : `${d.getFullYear()}/${md}`) + ' ' + time;
+  }
+
+  // ---- メモの文字処理（DOMを使わない部分） ----
+
+  function plainToHtml(text) {
+    return String(text ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;')
+      .replace(/\r\n|\r|\n/g, '<br>');
+  }
+
+  function htmlToPlain(html) {
+    return String(html ?? '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/t[dh]\s*>\s*(?=<t[dh][\s>])/gi, ' ')
+      .replace(/<img\b[^>]*>/gi, '［画像］')
+      .replace(/<\/(p|div|li|h[1-6]|ul|ol|tr|table|pre|blockquote)\s*>/gi, '\n')
+      .replace(/<[^>]*>/g, '')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+      .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+      .replace(/&amp;/g, '&')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  function isMemoEmpty(html) {
+    return htmlToPlain(html).trim() === '';
+  }
+
+  function isBoxEmpty(box) {
+    return !String(box.title ?? '').trim() && isMemoEmpty(box.memo) && !(box.log && box.log.length);
+  }
+
+  function dataSize(state) {
+    return new TextEncoder().encode(JSON.stringify(state)).length;
+  }
+
+  function formatBytes(n) {
+    if (n < 1024) return n + 'B';
+    if (n < 1024 * 1024) return Math.round(n / 1024) + 'KB';
+    return (n / (1024 * 1024)).toFixed(1) + 'MB';
+  }
+
+  // ---- 週 ----
+
+  const VERSION = 2;
+  const STATE_KEY = 'state';                 // IndexedDB の中で状態全体を置くキー
+  const LEGACY_KEY = 'weekly-timebox.v1';    // 第1版が使っていた localStorage のキー
+
+  function createInitialState() {
+    const week = { id: newId(), name: '週1', boxes: [] };
+    return { version: VERSION, nextWeekNo: 2, currentWeekId: week.id, weeks: [week] };
+  }
+
+  function getWeek(state, id) {
+    return state.weeks.find((w) => w.id === id);
+  }
+
+  // 既にある名前（利用者が「週5」などに名前を変えた週）は飛ばして番号を振る。
+  function addWeek(state) {
+    let n = state.nextWeekNo;
+    while (state.weeks.some((w) => w.name === '週' + n)) n += 1;
+    const week = { id: newId(), name: '週' + n, boxes: [] };
+    state.nextWeekNo = n + 1;
+    state.weeks.push(week);
+    state.currentWeekId = week.id;
+    return week;
+  }
+
+  function renameWeek(state, id, name) {
+    const week = getWeek(state, id);
+    const trimmed = String(name ?? '').trim();
+    if (!week || !trimmed) return false;
+    week.name = trimmed;
+    return true;
+  }
+
+  function countBoxes(state, ids) {
+    const idSet = new Set(ids);
+    return state.weeks.reduce((n, w) => n + (idSet.has(w.id) ? w.boxes.length : 0), 0);
+  }
+
+  // 開いている週を消した場合は後ろの週、無ければ前の週を開く。
+  // すべて消えた場合は、番号の続きで空の週を1つ作る（週は常に1つ以上ある）。
+  function deleteWeeks(state, ids) {
+    const idSet = new Set(ids);
+    let nextCurrent = null;
+    if (idSet.has(state.currentWeekId)) {
+      const i = state.weeks.findIndex((w) => w.id === state.currentWeekId);
+      const keep = (w) => !idSet.has(w.id);
+      nextCurrent = state.weeks.slice(i + 1).find(keep)
+        || state.weeks.slice(0, i).reverse().find(keep)
+        || null;
+    }
+    state.weeks = state.weeks.filter((w) => !idSet.has(w.id));
+    if (state.weeks.length === 0) {
+      addWeek(state);
+      return;
+    }
+    if (nextCurrent) state.currentWeekId = nextCurrent.id;
+  }
+
+  // ---- 保存・書き出し・読み込み ----
+
+  function serialize(state) {
+    return JSON.stringify(state, null, 2);
+  }
+
+  const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const isSlotTime = (v) => Number.isInteger(v) && v % SLOT === 0 && v >= 0 && v <= DAY_MIN;
+
+  // 経過記録の配列を検査する。正しくなければ null。
+  function normalizeLog(log, uniqueId) {
+    if (!Array.isArray(log)) return null;
+    const out = [];
+    for (const e of log) {
+      if (!isObject(e) || !Number.isFinite(e.at) || e.at <= 0 || typeof e.text !== 'string') return null;
+      if (e.images !== undefined && !(Array.isArray(e.images) && e.images.every(isImageId))) return null;
+      const images = e.images && e.images.length ? [...e.images] : null;
+      if (!e.text.trim() && !images) return null;
+      const entry = { id: uniqueId(e.id), at: e.at, text: e.text };
+      if (images) entry.images = images;
+      if (Number.isFinite(e.editedAt)) entry.editedAt = e.editedAt;
+      out.push(entry);
+    }
+    return out;
+  }
+
+  // 保存データや読み込んだファイルの中身を検査し、欠けた値を補った版2の State を返す。
+  // 版1（または版の記載なし）のメモは文字だけなので、改行を保った HTML に変える。
+  function normalizeState(data) {
+    const fail = (error) => ({ ok: false, error });
+    if (!isObject(data)) return fail('データの形式が正しくありません。');
+    if (Number.isInteger(data.version) && data.version > VERSION) {
+      return { ok: false, newer: true, error: 'このページより新しい版のデータです。新しい版のHTMLで開いてください。' };
+    }
+    const legacyFormat = data.version !== VERSION;
+    if (!Array.isArray(data.weeks)) return fail('週のデータ（weeks）がありません。');
+    if (data.weeks.length === 0) return fail('週が1つも含まれていません。');
+
+    const usedIds = new Set();
+    const uniqueId = (id) => {
+      const v = typeof id === 'string' && id && !usedIds.has(id) ? id : newId();
+      usedIds.add(v);
+      return v;
+    };
+
+    const weeks = [];
+    let maxNameNo = 0;
+    for (let i = 0; i < data.weeks.length; i++) {
+      const w = data.weeks[i];
+      if (!isObject(w)) return fail(`${i + 1}番目の週の形式が正しくありません。`);
+      if (typeof w.name !== 'string' || !w.name.trim()) return fail(`${i + 1}番目の週の名前がありません。`);
+      if (!Array.isArray(w.boxes)) return fail(`週「${w.name}」のタスク一覧（boxes）がありません。`);
+      const m = /^週(\d+)$/.exec(w.name.trim());
+      if (m) maxNameNo = Math.max(maxNameNo, Number(m[1]));
+
+      const boxes = [];
+      for (let j = 0; j < w.boxes.length; j++) {
+        const b = w.boxes[j];
+        const label = `週「${w.name}」の${j + 1}番目のタスク`;
+        if (!isObject(b)) return fail(`${label}の形式が正しくありません。`);
+        if (!Number.isInteger(b.day) || b.day < 0 || b.day > 6) return fail(`${label}の曜日が正しくありません。`);
+        if (!isSlotTime(b.start) || !isSlotTime(b.end) || b.start >= b.end) {
+          return fail(`${label}の時刻が正しくありません（15分単位で、開始が終了より前である必要があります）。`);
+        }
+        if (typeof b.title !== 'string') return fail(`${label}のタスク名がありません。`);
+        const memoText = typeof b.memo === 'string' ? b.memo : '';
+        let log = [];
+        if (b.log !== undefined || !legacyFormat) {
+          log = normalizeLog(b.log ?? [], uniqueId);
+          if (!log) return fail(`${label}の経過記録が正しくありません。`);
+        }
+        boxes.push({
+          id: uniqueId(b.id),
+          day: b.day,
+          start: b.start,
+          end: b.end,
+          title: b.title,
+          memo: legacyFormat ? plainToHtml(memoText) : memoText,
+          color: Object.hasOwn(COLORS, b.color) ? b.color : DEFAULT_COLOR,
+          done: b.done === true,
+          log,
+        });
+      }
+      weeks.push({ id: uniqueId(w.id), name: w.name.trim(), boxes });
+    }
+
+    const givenNo = Number.isInteger(data.nextWeekNo) ? data.nextWeekNo : 0;
+    const nextWeekNo = Math.max(givenNo, maxNameNo + 1, weeks.length + 1);
+    const currentWeekId = weeks.some((w) => w.id === data.currentWeekId) ? data.currentWeekId : weeks[0].id;
+    return { ok: true, state: { version: VERSION, nextWeekNo, currentWeekId, weeks } };
+  }
+
+  function parseImport(text) {
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return { ok: false, error: 'JSONとして読み込めません。書き出したファイルを選んでください。' };
+    }
+    const r = normalizeState(data);
+    if (!r.ok) return r;
+    const im = normalizeImages(isObject(data) ? data.images : undefined);
+    if (!im.ok) return im;
+    return { ok: true, state: r.state, images: im.images };
+  }
+
+  // 保存された値（IndexedDB のオブジェクト、または JSON の文字列）を State に戻す。失敗したら理由を返す。
+  function decodeStored(raw) {
+    if (typeof raw !== 'string') return normalizeState(raw);
+    try {
+      return normalizeState(JSON.parse(raw));
+    } catch {
+      return { ok: false, error: 'JSONとして読み込めません。' };
+    }
+  }
+
+  function rawToText(raw) {
+    if (typeof raw === 'string') return raw;
+    try {
+      return JSON.stringify(raw);
+    } catch {
+      return String(raw);
+    }
+  }
+
+  // 起動時の読み込み。store は IndexedDB の代わりにもなる { get(key), put(key, value) }（非同期）、
+  // legacy は第1版の localStorage（getItem だけ使う。書き換えない）。
+  // 戻り値の recovery は、保存データが読めなかったときだけ { raw, backupOk, backupKey, newer } を持つ。
+  // backupOk が false のとき、元のデータは STATE_KEY にしか無いので、画面側は利用者が選ぶまで保存しない。
+  async function loadFromStores(store, legacy, now = Date.now()) {
+    const result = (state, warning = null, recovery = null, migrated = false) => ({ state, warning, recovery, migrated });
+
+    let raw;
+    try {
+      raw = await store.get(STATE_KEY);
+    } catch {
+      return result(createInitialState(),
+        '保存データを読み出せませんでした。元のデータを消さないよう、保存を止めています。ページを開き直してみてください。',
+        { raw: null, backupOk: false, backupKey: null, newer: false });
+    }
+
+    if (raw === undefined || raw === null) {
+      let legacyRaw = null;
+      try {
+        legacyRaw = legacy ? legacy.getItem(LEGACY_KEY) : null;
+      } catch {
+        legacyRaw = null;
+      }
+      if (legacyRaw === null) return result(createInitialState());
+      const r = decodeStored(legacyRaw);
+      if (r.ok) return result(r.state, null, null, true);
+      return result(createInitialState(),
+        `第1版の保存データ（localStorage）を読み込めなかったため、空の状態で開きました。元のデータは localStorage に残っています。（理由：${r.error}）`,
+        { raw: legacyRaw, backupOk: true, backupKey: null, newer: Boolean(r.newer) });
+    }
+
+    const r = decodeStored(raw);
+    if (r.ok) return result(r.state);
+
+    const rawText = rawToText(raw);
+    const backupKey = 'backup-' + now;
+    let backupOk = false;
+    try {
+      await store.put(backupKey, rawText);
+      backupOk = (await store.get(backupKey)) === rawText;
+    } catch {
+      backupOk = false;
+    }
+    const warning = backupOk
+      ? `保存データを読み込めなかったため、空の状態で開きました。元のデータは退避しました（${backupKey}）。（理由：${r.error}）`
+      : `保存データを読み込めず、退避もできませんでした。元のデータを消さないよう、保存を止めています。（理由：${r.error}）`;
+    return result(createInitialState(), warning,
+      { raw: rawText, backupOk, backupKey: backupOk ? backupKey : null, newer: Boolean(r.newer) });
+  }
+
+  async function saveToStore(store, state) {
+    try {
+      await store.put(STATE_KEY, state);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // 別のタブやページが保存データを変えたとき、その新しい値を3種類に分ける。
+  // removed：消された、ok：読めた、invalid：読めない値が書き込まれた。
+  function readExternalChange(value) {
+    if (value === undefined || value === null) return { kind: 'removed' };
+    const r = decodeStored(value);
+    return r.ok ? { kind: 'ok', state: r.state } : { kind: 'invalid', error: r.error, newer: Boolean(r.newer) };
+  }
+
+  return {
+    SLOT, DAY_MIN, DAYS, COLORS, DEFAULT_COLOR, VERSION, STATE_KEY, LEGACY_KEY,
+    IMAGE_TYPES, isImageId, collectImageIds, normalizeImages,
+    snap, clampRange, formatTime, formatDuration, newId,
+    createBox, updateBox, moveBox, removeBox, restoreBox, dayTotals, layoutDay,
+    addLog, updateLog, removeLog, restoreLog, formatLogTime,
+    plainToHtml, htmlToPlain, isMemoEmpty, isBoxEmpty, dataSize, formatBytes,
+    createInitialState, getWeek, addWeek, renameWeek, countBoxes, deleteWeeks,
+    serialize, parseImport, rawToText, loadFromStores, saveToStore, readExternalChange,
+  };
+})();
+</script>
+<script id="tb-rich">
+// メモ（リッチテキスト）の安全化と、経過記録の URL のリンク化。DOM を使うのでブラウザーでだけ動く。
+globalThis.TBRich = (() => {
+  'use strict';
+
+  // 中身ごと捨てる要素（実行・読み込み・入力を伴うもの）。img は下の cleanNode で別に扱う。
+  const DROP = new Set([
+    'script', 'style', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'template', 'noscript',
+    'svg', 'math', 'picture', 'source', 'track', 'video', 'audio', 'canvas', 'map', 'area',
+    'input', 'button', 'select', 'textarea', 'option', 'head', 'title', 'meta', 'link', 'base',
+  ]);
+  // 残す要素と、残すときの名前。ここに無い要素は外して中身だけ残す。
+  const KEEP = {
+    b: 'b', strong: 'b', i: 'i', em: 'i', u: 'u', s: 's', strike: 's', del: 's',
+    br: 'br', hr: 'hr', p: 'p', div: 'div', h1: 'h3', h2: 'h3', h3: 'h3', h4: 'h3', h5: 'h3', h6: 'h3',
+    ul: 'ul', ol: 'ol', li: 'li', a: 'a', span: 'span', font: 'span',
+    table: 'table', thead: 'thead', tbody: 'tbody', tfoot: 'tfoot', tr: 'tr', td: 'td', th: 'th',
+    caption: 'div', dt: 'div', dd: 'div',
+    pre: 'pre', blockquote: 'blockquote', code: 'code', kbd: 'code', samp: 'code', tt: 'code',
+  };
+  const VOID = new Set(['br', 'hr']);
+  const COLOR_RE = /^(#[0-9a-f]{3,8}|rgba?\(\s*[\d.]+%?\s*,\s*[\d.]+%?\s*,\s*[\d.]+%?\s*(,\s*[\d.]+%?\s*)?\)|[a-z]{3,20})$/i;
+  const LINK_RE = /^(https?:|mailto:)/i;
+  const SPAN_RE = /^\d{1,3}$/;
+  const IMAGE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+  const HTML_NS = 'http://www.w3.org/1999/xhtml';
+
+  const isBoldWeight = (w) => w === 'bold' || w === 'bolder' || Number(w) >= 600;
+  const isNormalWeight = (w) => w === 'normal' || w === 'lighter' || (Number(w) > 0 && Number(w) <= 400);
+  const isPreSpace = (ws) => /^(pre|break-spaces)/.test(ws || '');
+
+  // 白い背景の上で読める色か（コントラスト比 3:1 以上）。濃色テーマから写した薄い色を捨てるため。
+  const probe = document.createElement('canvas').getContext('2d');
+  function isReadableColor(color) {
+    const SENTINEL = '#010203';
+    probe.fillStyle = SENTINEL;
+    probe.fillStyle = color;
+    const v = probe.fillStyle;
+    if (v === SENTINEL && color.toLowerCase() !== SENTINEL) return false;
+    let r, g, b, a = 1;
+    const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(v);
+    if (hex) {
+      [r, g, b] = hex.slice(1).map((h) => parseInt(h, 16));
+    } else {
+      const m = /^rgba?\(([^)]+)\)$/.exec(v);
+      if (!m) return false;
+      [r, g, b, a = 1] = m[1].split(',').map(Number);
+    }
+    const lin = (c) => {
+      const x = (c * a + 255 * (1 - a)) / 255;   // 白い背景に重ねた色
+      return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+    };
+    const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+    return 1.05 / (lum + 0.05) >= 3;
+  }
+
+  // ctx：inChecklist（ul.checklist の直下か）、bold（文字を b で包むか）、inPre（pre の中か）
+  function appendClean(src, dst, ctx) {
+    for (const node of Array.from(src.childNodes)) cleanNode(node, dst, ctx);
+  }
+
+  function cleanNode(node, dst, ctx) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const text = document.createTextNode(node.data);
+      if (ctx.bold && node.data.trim()) {
+        const b = document.createElement('b');
+        b.append(text);
+        dst.append(b);
+      } else {
+        dst.append(text);
+      }
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    const name = node.localName;
+    // 画像は、このページが IndexedDB に保存した画像の ID（data-img）だけを残す。
+    // src などの属性は残さないので、外部の画像の読み込みや onerror の実行は起きない。
+    if (name === 'img') {
+      const id = node.getAttribute('data-img');
+      if (node.namespaceURI === HTML_NS && id && IMAGE_ID_RE.test(id)) {
+        const img = document.createElement('img');
+        img.setAttribute('data-img', id);
+        dst.append(img);
+      }
+      return;
+    }
+    if (DROP.has(name)) return;
+    const style = node.style || {};
+
+    // 空白と改行をそのまま表示する指定（コードの貼り付けなど）は、pre で包んで保つ。
+    if (!ctx.inPre && name !== 'pre' && isPreSpace(style.whiteSpace)) {
+      const pre = document.createElement('pre');
+      cleanNode(node, pre, { ...ctx, inPre: true });
+      dst.append(pre);
+      return;
+    }
+
+    const kept = KEEP[name];
+    // 太字の中で font-weight:normal を指定した部分は、太字にしない。
+    const childCtx = isNormalWeight(style.fontWeight) ? { ...ctx, bold: false } : ctx;
+    if (!kept) {
+      appendClean(node, dst, childCtx);
+      return;
+    }
+
+    if (kept === 'b') {
+      // Googleドキュメントは全体を <b style="font-weight:normal"> で包むので、その b は外す。
+      if (isNormalWeight(style.fontWeight)) {
+        appendClean(node, dst, childCtx);
+        return;
+      }
+      // 中に太字をやめる部分があれば、b で包まずに文字ごとに太字にする。
+      const hasNormal = Array.from(node.querySelectorAll('[style]')).some((n) => isNormalWeight(n.style.fontWeight));
+      if (hasNormal) {
+        appendClean(node, dst, { ...ctx, bold: true });
+        return;
+      }
+    }
+
+    if (kept === 'a') {
+      const href = (node.getAttribute('href') || '').trim();
+      if (!LINK_RE.test(href)) {
+        appendClean(node, dst, childCtx);
+        return;
+      }
+      const a = document.createElement('a');
+      a.setAttribute('href', href);
+      a.setAttribute('target', '_blank');
+      a.setAttribute('rel', 'noopener noreferrer');
+      appendClean(node, a, childCtx);
+      dst.append(a);
+      return;
+    }
+
+    if (kept === 'span') {
+      // 色は span の color に、太字・斜体・下線・取り消し線は要素にして入れ子で包む。
+      let outer = null;
+      let inner = null;
+      const wrap = (tag) => {
+        const w = document.createElement(tag);
+        if (inner) inner.append(w);
+        else outer = w;
+        inner = w;
+        return w;
+      };
+      const color = ((name === 'font' ? node.getAttribute('color') : style.color) || '').trim();
+      if (COLOR_RE.test(color) && isReadableColor(color)) wrap('span').style.color = color;
+      if (name === 'span') {
+        if (isBoldWeight(style.fontWeight)) wrap('b');
+        if (style.fontStyle === 'italic') wrap('i');
+        const deco = `${style.textDecorationLine || ''} ${style.textDecoration || ''}`;
+        if (/underline/.test(deco)) wrap('u');
+        if (/line-through/.test(deco)) wrap('s');
+      }
+      if (!outer) {
+        appendClean(node, dst, childCtx);
+        return;
+      }
+      appendClean(node, inner, childCtx);
+      dst.append(outer);
+      return;
+    }
+
+    const el = document.createElement(kept);
+    let next = childCtx;
+    if (kept === 'ul') {
+      const isChecklist = node.classList.contains('checklist');
+      if (isChecklist) el.className = 'checklist';
+      next = { ...childCtx, inChecklist: isChecklist };
+    } else if (kept === 'ol') {
+      next = { ...childCtx, inChecklist: false };
+    } else if (kept === 'li' && ctx.inChecklist && node.getAttribute('data-checked') === 'true') {
+      el.setAttribute('data-checked', 'true');
+    } else if (kept === 'td' || kept === 'th') {
+      for (const attr of ['colspan', 'rowspan']) {
+        const v = node.getAttribute(attr);
+        if (v && SPAN_RE.test(v) && Number(v) >= 1) el.setAttribute(attr, String(Number(v)));
+      }
+    } else if (kept === 'pre') {
+      next = { ...childCtx, inPre: true };
+    }
+    if (!VOID.has(kept)) appendClean(node, el, next);
+    dst.append(el);
+  }
+
+  // DOMParser で作った文書は表示されず、スクリプトも画像の読み込みも動かない。
+  function sanitize(html) {
+    const doc = new DOMParser().parseFromString('<!DOCTYPE html><body>' + String(html ?? ''), 'text/html');
+    const out = document.createElement('div');
+    appendClean(doc.body, out, { inChecklist: false, bold: false, inPre: false });
+    return out.innerHTML;
+  }
+
+  // 経過記録の文字から URL を見つけてリンクにする。それ以外は文字のまま（HTML として解釈しない）。
+  const URL_RE = /https?:\/\/[^\s<>"'「」『』（）【】、。]+/g;
+  function linkify(text) {
+    const s = String(text ?? '');
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    for (const m of s.matchAll(URL_RE)) {
+      let url = m[0];
+      for (;;) {
+        if (/[.,;:!?]$/.test(url)) url = url.slice(0, -1);
+        else if (url.endsWith(')') && url.split('(').length < url.split(')').length) url = url.slice(0, -1);
+        else break;
+      }
+      frag.append(s.slice(last, m.index));
+      const a = document.createElement('a');
+      a.setAttribute('href', url);
+      a.setAttribute('target', '_blank');
+      a.setAttribute('rel', 'noopener noreferrer');
+      a.textContent = url;
+      frag.append(a);
+      last = m.index + url.length;
+    }
+    frag.append(s.slice(last));
+    return frag;
+  }
+
+  return { sanitize, linkify };
+})();
+</script>
+<script id="tb-ui">
+(() => {
+  'use strict';
+  const C = globalThis.TBCore;
+  const HOUR_PX = 48;
+  const PX_PER_MIN = HOUR_PX / 60;
+  const DRAG_THRESHOLD = 4;       // これ未満の動きはクリックとして扱う（px）
+  const DOUBLE_CLICK_MS = 450;
+  const COMPACT_PX = 36;          // これより低い枠は1行で表示する
+  const START_HOUR = 8;           // 開いたときに上端に表示する時刻
+  const COLOR_NAMES = { blue: '青', green: '緑', orange: 'オレンジ', red: '赤', purple: '紫', gray: '灰色' };
+
+  const $ = (id) => document.getElementById(id);
+
+  // 要素を作る小さな関数。利用者が入力した文字は必ず text（textContent）で入れる。
+  const PROPS = new Set(['value', 'checked', 'disabled', 'selected', 'hidden', 'type', 'name', 'rows', 'maxLength', 'htmlFor']);
+  function el(tag, attrs = {}, children = []) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v == null || v === false) continue;
+      if (k === 'class') n.className = v;
+      else if (k === 'text') n.textContent = v;
+      else if (k === 'style') n.style.cssText = v;
+      else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+      else if (PROPS.has(k)) n[k] = v;
+      else n.setAttribute(k, v === true ? '' : String(v));
+    }
+    for (const c of [].concat(children)) if (c != null) n.append(c);
+    return n;
+  }
+
+  // ---- 状態 ----
+
+  // ---- 保存先（IndexedDB） ----
+
+  const DB_NAME = 'weekly-timebox';
+  const DB_STORE = 'kv';
+  let dbPromise = null;
+
+  // 接続を開く。別のページがデータベースを消そうとしたら接続を閉じ、次の保存で開き直してこのタブの内容を書き戻す。
+  function openDb() {
+    if (!('indexedDB' in window)) return Promise.reject(new Error('IndexedDB unavailable'));
+    if (!dbPromise) {
+      dbPromise = new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          if (!req.result.objectStoreNames.contains(DB_STORE)) req.result.createObjectStore(DB_STORE);
+        };
+        req.onsuccess = () => {
+          const db = req.result;
+          db.onversionchange = () => {
+            db.close();
+            dbPromise = null;
+            setTimeout(persist, 500);
+          };
+          db.onclose = () => { dbPromise = null; };
+          resolve(db);
+        };
+        req.onerror = () => {
+          dbPromise = null;
+          reject(req.error);
+        };
+      });
+    }
+    return dbPromise;
+  }
+
+  const idbStore = {
+    async get(key) {
+      const db = await openDb();
+      return new Promise((resolve, reject) => {
+        const req = db.transaction(DB_STORE, 'readonly').objectStore(DB_STORE).get(key);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    },
+    async put(key, value) {
+      const db = await openDb();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(DB_STORE, 'readwrite');
+        tx.objectStore(DB_STORE).put(value, key);
+        // 自動で確定するのを待たずに確定を求める（タブを閉じる直前の保存が間に合うように）
+        if (tx.commit) tx.commit();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error || new Error('transaction aborted'));
+      });
+    },
+    async delete(key) {
+      const db = await openDb();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(DB_STORE, 'readwrite');
+        tx.objectStore(DB_STORE).delete(key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error || new Error('transaction aborted'));
+      });
+    },
+    async keys() {
+      const db = await openDb();
+      return new Promise((resolve, reject) => {
+        const req = db.transaction(DB_STORE, 'readonly').objectStore(DB_STORE).getAllKeys();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    },
+  };
+
+  // ---- 画像 ----
+  // 画像は IndexedDB の 'img-<ID>' に Blob で置き、メモ（<img data-img="ID">）と経過記録（images）には ID だけを書く。
+  // こうすると、文字を打つたびの保存で画像を書き直さずに済む。
+  const IMG_PREFIX = 'img-';
+  const IMG_MAX_SIDE = 2560;
+  const IMG_CONVERT_BYTES = 1.5 * 1024 * 1024;
+  const IMG_WEBP_QUALITY = 0.9;
+  const IMG_GC_GRACE_MS = 24 * 60 * 60 * 1000;
+  const MISSING_IMAGE = '画像が見つかりません';
+  const MISSING_SRC = 'data:image/svg+xml,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="48">'
+    + '<rect x="0.5" y="0.5" width="199" height="47" rx="4" fill="#FAFAFA" stroke="#C7C7C7" stroke-dasharray="4 3"/>'
+    + '<text x="100" y="29" font-size="13" text-anchor="middle" fill="#616161" font-family="sans-serif">'
+    + MISSING_IMAGE + '</text></svg>');
+  const imageUrls = new Map();   // ID → blob URL（同じ画像の URL を何度も作らないため）
+
+  const isImageFile = (f) => /^image\//.test(f.type);
+  const canvasToBlob = (canvas, type, quality) => new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+  // 貼り付け・ドロップの中のファイルを取り出す。
+  function filesOf(dt) {
+    if (dt.files && dt.files.length) return [...dt.files];
+    return [...dt.items].filter((i) => i.kind === 'file').map((i) => i.getAsFile()).filter(Boolean);
+  }
+
+  // 保存する形にする：長辺が 2560px を超えれば縮め、縮めた・1.5MB を超える・PNG/JPEG/GIF/WebP 以外なら WebP にする
+  // （縮めていない場合は、WebP の方が小さいときだけ使う）。読み込めない画像なら null。
+  async function prepareImage(file) {
+    let bmp;
+    try {
+      bmp = await createImageBitmap(file);
+    } catch {
+      return null;
+    }
+    try {
+      const { width, height } = bmp;
+      const scale = Math.min(1, IMG_MAX_SIDE / Math.max(width, height));
+      const resized = scale < 1;
+      const supported = C.IMAGE_TYPES.includes(file.type);
+      if (!resized && supported && file.size <= IMG_CONVERT_BYTES) return { blob: file, type: file.type, width, height };
+      const w = Math.max(1, Math.round(width * scale));
+      const h = Math.max(1, Math.round(height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
+      const mustConvert = resized || !supported;
+      const webp = await canvasToBlob(canvas, 'image/webp', IMG_WEBP_QUALITY);
+      if (webp && webp.type === 'image/webp' && (mustConvert || webp.size < file.size)) {
+        return { blob: webp, type: 'image/webp', width: w, height: h };
+      }
+      if (!mustConvert) return { blob: file, type: file.type, width, height };
+      const png = await canvasToBlob(canvas, 'image/png');
+      return png ? { blob: png, type: 'image/png', width: w, height: h } : null;
+    } finally {
+      bmp.close();
+    }
+  }
+
+  // 画像を保存して { id, url } を返す。読み込めない画像は 'unreadable'、保存に失敗したら 'save' で失敗する。
+  // 画像を保存し終えてから ID をメモ・記録に書くので、保存データが参照する画像は必ず先に存在する。
+  async function storeImage(file) {
+    const p = await prepareImage(file);
+    if (!p) throw new Error('unreadable');
+    const id = C.newId();
+    try {
+      await idbStore.put(IMG_PREFIX + id, {
+        id, type: p.type, blob: p.blob, width: p.width, height: p.height, size: p.blob.size, createdAt: Date.now(),
+      });
+    } catch {
+      throw new Error('save');
+    }
+    const url = URL.createObjectURL(p.blob);
+    imageUrls.set(id, url);
+    return { id, url };
+  }
+
+  // 複数の画像を保存する。失敗した画像があれば知らせ、保存できた分だけを返す。
+  async function storeImages(files) {
+    const out = [];
+    let unreadable = false;
+    let failed = false;
+    for (const f of files) {
+      try {
+        out.push(await storeImage(f));
+      } catch (err) {
+        if (err.message === 'unreadable') unreadable = true;
+        else failed = true;
+      }
+    }
+    if (unreadable) showToast('この画像は読み込めませんでした');
+    else if (failed) showToast('画像を保存できませんでした');
+    return out;
+  }
+
+  // 画像の ID から表示用の URL を得る。見つからなければ null。
+  async function imageUrl(id) {
+    if (imageUrls.has(id)) return imageUrls.get(id);
+    let rec;
+    try {
+      rec = await idbStore.get(IMG_PREFIX + id);
+    } catch {
+      return null;
+    }
+    if (!rec || !(rec.blob instanceof Blob)) return null;
+    if (!imageUrls.has(id)) imageUrls.set(id, URL.createObjectURL(rec.blob));
+    return imageUrls.get(id);
+  }
+
+  // root の中の <img data-img> に表示用の URL を入れる。見つからない画像には「画像が見つかりません」の絵を出す。
+  // ここで付けた src・alt は、保存するときの安全化で消える（保存データには ID だけが残る）。
+  function hydrateImages(root) {
+    for (const img of root.querySelectorAll('img[data-img]')) {
+      if (img.getAttribute('src')) continue;
+      const id = img.getAttribute('data-img');
+      img.alt = '画像';
+      imageUrl(id).then((url) => {
+        if (img.getAttribute('data-img') !== id) return;
+        if (url) {
+          img.src = url;
+          return;
+        }
+        img.src = MISSING_SRC;
+        img.alt = MISSING_IMAGE;
+        img.title = MISSING_IMAGE;
+        img.classList.add('img-missing');
+      });
+    }
+  }
+
+  // 画像を画面全体に重ねて大きく表示する。クリックか Esc で閉じる。
+  // 表示中のキーは下の画面に渡さない（Esc で編集画面まで閉じないため）。
+  function showImageViewer(url) {
+    if (!url) return;
+    const prevFocus = document.activeElement;
+    const viewer = el('div', {
+      class: 'img-viewer', role: 'dialog', 'aria-modal': 'true', 'aria-label': '画像の拡大表示',
+      tabindex: '-1', title: 'クリックかEscで閉じる',
+    }, el('img', { src: url, alt: '' }));
+    const onKey = (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape' || e.key === 'Tab') e.preventDefault();
+      if (e.key === 'Escape') close();
+    };
+    const close = () => {
+      viewer.remove();
+      window.removeEventListener('keydown', onKey, true);
+      if (prevFocus && document.contains(prevFocus)) prevFocus.focus();
+    };
+    viewer.addEventListener('click', close);
+    window.addEventListener('keydown', onKey, true);
+    document.body.append(viewer);
+    viewer.focus();
+  }
+
+  // 開いたときに、どのメモ・記録からも参照されず、作ってから24時間以上たった画像を消す。
+  // 24時間待つのは、削除の「元に戻す」や送る前の添付の画像を消さないため。
+  // 退避データ（backup-…）の文字に ID がある画像も残す（退避データを直して読み込むときのため）。
+  async function collectUnusedImages() {
+    const used = C.collectImageIds(state);
+    const keys = await idbStore.keys();
+    const backups = [];
+    for (const k of keys) {
+      if (typeof k === 'string' && k.startsWith('backup-')) backups.push(C.rawToText(await idbStore.get(k)));
+    }
+    const now = Date.now();
+    for (const k of keys) {
+      if (typeof k !== 'string' || !k.startsWith(IMG_PREFIX)) continue;
+      const id = k.slice(IMG_PREFIX.length);
+      if (used.has(id) || backups.some((text) => text.includes(id))) continue;
+      const rec = await idbStore.get(k);
+      if (rec && Number.isFinite(rec.createdAt) && now - rec.createdAt < IMG_GC_GRACE_MS) continue;
+      await idbStore.delete(k);
+      const url = imageUrls.get(id);
+      if (url) {
+        URL.revokeObjectURL(url);
+        imageUrls.delete(id);
+      }
+    }
+  }
+
+  // 保存している画像の枚数と合計の大きさ（週の一覧に出す）。
+  async function imageStats() {
+    const keys = (await idbStore.keys()).filter((k) => typeof k === 'string' && k.startsWith(IMG_PREFIX));
+    let size = 0;
+    for (const k of keys) {
+      const rec = await idbStore.get(k);
+      if (rec && Number.isFinite(rec.size)) size += rec.size;
+    }
+    return { count: keys.length, size };
+  }
+
+  const blobToBase64 = (blob) => new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ''));
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+  function base64ToBlob(data, type) {
+    const bin = atob(data);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type });
+  }
+
+  // 第1版のデータを読むためだけに使う（書き換えない）。
+  const legacyStorage = (() => {
+    try {
+      return window.localStorage;
+    } catch {
+      return null;
+    }
+  })();
+
+  // タブ間で「保存した」と知らせ合う。
+  const tabId = C.newId();
+  const channel = 'BroadcastChannel' in window ? new BroadcastChannel('weekly-timebox') : null;
+
+  let state = C.createInitialState();
+  // 壊れた保存データを退避できなかった間は、元のデータを上書きしないよう保存を止める。
+  let saveBlocked = true;   // 読み込みが終わるまでは保存しない
+  let saving = false;
+  let dirty = false;
+  let onSaveStatus = null;  // 編集画面が保存の状態を表示するために使う
+  let pendingFlush = null;  // 編集画面が、まとめて保存するために待たせている変更をすぐ反映する関数
+
+  // タブが隠れる・閉じられるときに呼ぶ。待たせている入力を反映し、別の保存の途中でも今の状態の保存をすぐ出す
+  // （IndexedDB は書き込みを作った順に確定するので、前の保存より後に確定する）。
+  function flushPending() {
+    if (pendingFlush) pendingFlush();
+    if (saving && !saveBlocked) C.saveToStore(idbStore, state);
+  }
+
+  // 保存は1件ずつ順番に行う。保存中に変更があれば、終わってからもう一度保存する。
+  async function persist() {
+    if (saveBlocked) {
+      if (onSaveStatus) onSaveStatus('blocked');
+      return;
+    }
+    dirty = true;
+    if (saving) return;
+    saving = true;
+    while (dirty) {
+      dirty = false;
+      if (onSaveStatus) onSaveStatus('saving');
+      const ok = await C.saveToStore(idbStore, state);
+      if (ok) {
+        if (channel) channel.postMessage({ type: 'saved', from: tabId });
+        if (onSaveStatus) onSaveStatus('saved');
+      } else {
+        if (onSaveStatus) onSaveStatus('error');
+        showBanner('ブラウザーに保存できませんでした。「書き出し」でデータをファイルに残してください。');
+      }
+    }
+    saving = false;
+  }
+
+  let selectedId = null;
+  let drag = null;
+  let modal = null;
+  let lastClick = null;
+  let toastTimer = null;
+
+  function currentWeek() {
+    let week = C.getWeek(state, state.currentWeekId);
+    if (!week) {
+      week = state.weeks[0];
+      state.currentWeekId = week.id;
+    }
+    return week;
+  }
+
+  function findBox(id) {
+    return currentWeek().boxes.find((b) => b.id === id);
+  }
+
+  // 変更を保存して画面を描き直す。保存できなければ帯で知らせる（persist の中）。
+  function commit() {
+    persist();
+    render();
+  }
+
+  // ---- 静的な骨組み ----
+
+  const scroller = $('scroller');
+  const daysEl = $('days');
+  const calHead = $('calHead');
+  const totalEls = [];
+  const dayCols = [];
+
+  calHead.append(el('div'));
+  for (let d = 0; d < 7; d++) {
+    const total = el('span', { class: 'total' });
+    totalEls.push(total);
+    calHead.append(el('div', { class: 'day-head' }, [el('span', { class: 'dow', text: C.DAYS[d] }), total]));
+    const col = el('div', { class: 'day-col' + (d >= 5 ? ' weekend' : ''), 'data-day': d });
+    dayCols.push(col);
+    daysEl.append(col);
+  }
+  for (let h = 1; h < 24; h++) {
+    $('timeAxis').append(el('div', { class: 'time-label', style: `top:${h * HOUR_PX}px`, text: `${h}:00` }));
+  }
+
+  // ---- 描画 ----
+
+  function render() {
+    const week = currentWeek();
+    renderToolbar(week);
+    renderDays(week);
+  }
+
+  function renderToolbar(week) {
+    const idx = state.weeks.indexOf(week);
+    $('weekName').textContent = week.name;
+    $('prevWeek').disabled = idx <= 0;
+    $('nextWeek').disabled = idx >= state.weeks.length - 1;
+    $('weekPos').textContent = `${idx + 1} / ${state.weeks.length}`;
+  }
+
+  function renderDays(week) {
+    if (selectedId && !week.boxes.some((b) => b.id === selectedId)) selectedId = null;
+    const totals = C.dayTotals(week);
+    for (let d = 0; d < 7; d++) {
+      totalEls[d].textContent = C.formatDuration(totals[d]);
+      const boxes = week.boxes.filter((b) => b.day === d);
+      const layout = C.layoutDay(boxes);
+      dayCols[d].replaceChildren(...boxes.map((b) => boxElement(b, layout[b.id])));
+    }
+  }
+
+  const timeText = (start, end) => `${C.formatTime(start)}–${C.formatTime(end)}`;
+  const CHECK_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2 5 8.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const LOG_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1.8h8a1 1 0 0 1 1 1v4.6a1 1 0 0 1-1 1H5.4L3 10.4v-2H2a1 1 0 0 1-1-1V2.8a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+
+  function boxElement(b, pos) {
+    const height = (b.end - b.start) * PX_PER_MIN;
+    const cls = ['box'];
+    if (b.done) cls.push('done');
+    if (b.id === selectedId) cls.push('selected');
+    if (height < COMPACT_PX) cls.push('compact');
+    const toggle = el('button', {
+      class: 'done-toggle',
+      title: b.done ? '未完了に戻す' : '完了にする',
+      'aria-label': b.done ? '未完了に戻す' : '完了にする',
+      'aria-pressed': b.done ? 'true' : 'false',
+    });
+    toggle.innerHTML = CHECK_SVG;
+    const memoText = C.htmlToPlain(b.memo);
+    const logCount = b.log ? b.log.length : 0;
+    const timeEl = el('div', { class: 'box-time', text: timeText(b.start, b.end) });
+    if (logCount) {
+      const badge = el('span', { class: 'box-log', 'aria-label': `経過記録 ${logCount}件` });
+      badge.innerHTML = LOG_SVG;
+      badge.append(String(logCount));
+      timeEl.append(badge);
+    }
+    const div = el('div', {
+      class: cls.join(' '),
+      'data-id': b.id,
+      title: [
+        b.title || '（タスク名なし）',
+        timeText(b.start, b.end),
+        memoText.length > 200 ? memoText.slice(0, 200) + '…' : memoText,
+        logCount ? `経過記録 ${logCount}件` : '',
+      ].filter(Boolean).join('\n'),
+    }, [
+      toggle,
+      el('div', { class: 'box-title' + (b.title ? '' : ' untitled'), text: b.title || '（タスク名なし）' }),
+      timeEl,
+      el('div', { class: 'resize-handle' }),
+    ]);
+    div.style.setProperty('--c', C.COLORS[b.color]);
+    div.style.top = b.start * PX_PER_MIN + 'px';
+    div.style.height = Math.max(height - 1, 10) + 'px';
+    div.style.left = `calc(${(pos.col / pos.cols) * 100}% + 2px)`;
+    div.style.width = `calc(${100 / pos.cols}% - 4px)`;
+    return div;
+  }
+
+  // 全体を描き直さずに選択の表示だけを変える（ダブルクリックの判定を壊さないため）。
+  function setSelected(id) {
+    selectedId = id;
+    for (const n of daysEl.querySelectorAll('.box.selected')) n.classList.remove('selected');
+    if (id) daysEl.querySelector(`.box[data-id="${CSS.escape(id)}"]`)?.classList.add('selected');
+  }
+
+  // ---- ドラッグ（新規作成・移動・長さの変更） ----
+
+  const ghost = el('div', { class: 'ghost', hidden: true });
+  daysEl.append(ghost);
+
+  function pointToSlot(e) {
+    const rect = daysEl.getBoundingClientRect();
+    const min = (e.clientY - rect.top) / PX_PER_MIN;
+    const day = Math.floor((e.clientX - rect.left) / (rect.width / 7));
+    return {
+      day: Math.max(0, Math.min(6, day)),
+      min: Math.max(0, Math.min(C.DAY_MIN, min)),
+    };
+  }
+
+  function showGhost(day, start, end, color, title) {
+    ghost.hidden = false;
+    ghost.style.setProperty('--c', C.COLORS[color]);
+    ghost.style.left = `calc(${(day / 7) * 100}% + 2px)`;
+    ghost.style.width = `calc(${100 / 7}% - 4px)`;
+    ghost.style.top = start * PX_PER_MIN + 'px';
+    ghost.style.height = Math.max((end - start) * PX_PER_MIN - 1, 10) + 'px';
+    ghost.replaceChildren(
+      el('div', { class: 'box-title', text: title }),
+      el('div', { class: 'box-time', text: timeText(start, end) }),
+    );
+  }
+
+  daysEl.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || modal || drag) return;
+    if (e.target.closest('.done-toggle')) return;
+    const p = pointToSlot(e);
+    const hitBoxId = e.target.closest('.box')?.dataset.id;
+    const onResize = Boolean(e.target.closest('.resize-handle'));
+    if (!hitBoxId && !e.target.closest('.day-col')) return;
+    // 下で既定の動作を止めるとフォーカスが移らないので、入力中の欄（週の名前など）をここで閉じて確定させる。
+    // 確定で描き直されることがあるので、枠の要素はこの後で探し直す。
+    const active = document.activeElement;
+    if (active && active !== document.body && !daysEl.contains(active)) active.blur();
+    if (hitBoxId) {
+      const box = findBox(hitBoxId);
+      if (!box) return;
+      drag = {
+        type: onResize ? 'resize' : 'move',
+        id: box.id, boxEl: daysEl.querySelector(`.box[data-id="${CSS.escape(box.id)}"]`),
+        color: box.color, title: box.title || '（タスク名なし）',
+        day: box.day, start: box.start, end: box.end, offset: p.min - box.start,
+      };
+      setSelected(box.id);
+    } else {
+      const s = Math.min(C.DAY_MIN - C.SLOT, Math.floor(p.min / C.SLOT) * C.SLOT);
+      drag = { type: 'create', anchor: s, day: p.day, start: s, end: s + C.SLOT };
+      setSelected(null);
+    }
+    Object.assign(drag, {
+      pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, moved: false, lastEvent: e, raf: 0,
+    });
+    e.preventDefault();
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
+  });
+
+  // ほかの指やペンの操作（違う pointerId）は、このドラッグとは関係ないので無視する。
+  const isDragPointer = (e) => Boolean(drag) && e.pointerId === drag.pointerId;
+
+  function onPointerCancel(e) {
+    if (isDragPointer(e)) endDrag();
+  }
+
+  // ウィンドウの外でボタンを離すなどして pointerup が届かなかったときに、ドラッグが続いたままにならないようにする。
+  window.addEventListener('blur', () => {
+    if (drag) endDrag();
+  });
+
+  function onPointerMove(e) {
+    if (!isDragPointer(e)) return;
+    if (e.buttons === 0) {
+      endDrag();
+      return;
+    }
+    drag.lastEvent = e;
+    if (!drag.moved) {
+      if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < DRAG_THRESHOLD) return;
+      drag.moved = true;
+      if (drag.boxEl) drag.boxEl.classList.add('dragging');
+      drag.raf = requestAnimationFrame(autoScroll);
+    }
+    updateDrag(e);
+  }
+
+  function updateDrag(e) {
+    const p = pointToSlot(e);
+    const S = C.SLOT;
+    if (drag.type === 'create') {
+      if (p.min >= drag.anchor) {
+        drag.start = drag.anchor;
+        drag.end = Math.min(C.DAY_MIN, Math.max(drag.anchor + S, Math.ceil(p.min / S) * S));
+      } else {
+        drag.start = Math.floor(p.min / S) * S;
+        drag.end = drag.anchor + S;
+      }
+      showGhost(drag.day, drag.start, drag.end, C.DEFAULT_COLOR, '新しいタスク');
+    } else if (drag.type === 'move') {
+      const dur = drag.end - drag.start;
+      const s = Math.max(0, Math.min(C.DAY_MIN - dur, C.snap(p.min - drag.offset)));
+      drag.newDay = p.day;
+      drag.newStart = s;
+      showGhost(p.day, s, s + dur, drag.color, drag.title);
+    } else {
+      drag.newEnd = Math.max(drag.start + S, Math.min(C.DAY_MIN, C.snap(p.min)));
+      showGhost(drag.day, drag.start, drag.newEnd, drag.color, drag.title);
+    }
+  }
+
+  // 予定表の上端・下端の近くまでドラッグしたら、その方向へスクロールする。
+  function autoScroll() {
+    if (!drag || !drag.moved) return;
+    const e = drag.lastEvent;
+    const r = scroller.getBoundingClientRect();
+    const top = r.top + calHead.offsetHeight;
+    let dy = 0;
+    if (e.clientY < top + 24) dy = -12;
+    else if (e.clientY > r.bottom - 24) dy = 12;
+    if (dy) {
+      const before = scroller.scrollTop;
+      scroller.scrollTop += dy;
+      if (scroller.scrollTop !== before) updateDrag(e);
+    }
+    drag.raf = requestAnimationFrame(autoScroll);
+  }
+
+  function endDrag() {
+    window.removeEventListener('pointermove', onPointerMove);
+    window.removeEventListener('pointerup', onPointerUp);
+    window.removeEventListener('pointercancel', onPointerCancel);
+    if (drag) {
+      cancelAnimationFrame(drag.raf);
+      drag.boxEl?.classList.remove('dragging');
+    }
+    ghost.hidden = true;
+    drag = null;
+  }
+
+  function onPointerUp(e) {
+    if (!isDragPointer(e)) return;
+    const d = drag;
+    endDrag();
+    if (d.type === 'create') {
+      const r = d.moved ? { start: d.start, end: d.end } : C.clampRange(d.anchor, d.anchor + 30);
+      openEditor({ mode: 'new', day: d.day, start: r.start, end: r.end });
+      return;
+    }
+    if (!d.moved) {
+      handleBoxClick(d.id);
+      return;
+    }
+    const week = currentWeek();
+    if (d.type === 'move') C.moveBox(week, d.id, d.newDay, d.newStart);
+    else C.updateBox(week, d.id, { end: d.newEnd });
+    commit();
+  }
+
+  function handleBoxClick(id) {
+    const now = performance.now();
+    if (lastClick && lastClick.id === id && now - lastClick.t < DOUBLE_CLICK_MS) {
+      lastClick = null;
+      openEditor({ mode: 'edit', id });
+    } else {
+      lastClick = { id, t: now };
+    }
+  }
+
+  // 完了チェックは編集画面を開かずに切り替える。
+  daysEl.addEventListener('click', (e) => {
+    const toggle = e.target.closest('.done-toggle');
+    if (!toggle) return;
+    const id = toggle.closest('.box').dataset.id;
+    const box = findBox(id);
+    if (!box) return;
+    C.updateBox(currentWeek(), id, { done: !box.done });
+    selectedId = id;
+    commit();
+  });
+
+  // ---- 削除と元に戻す ----
+
+  function deleteBox(id, weekId = currentWeek().id) {
+    const week = C.getWeek(state, weekId);
+    if (!week) return;
+    const removed = C.removeBox(week, id);
+    if (!removed) return;
+    selectedId = null;
+    commit();
+    showToast(`「${removed.box.title || 'タスク名なし'}」を削除しました`, '元に戻す', () => {
+      const w = C.getWeek(state, weekId);
+      if (!w || w.boxes.some((b) => b.id === removed.box.id)) return;
+      C.restoreBox(w, removed);
+      commit();
+    });
+  }
+
+  function showToast(text, actionLabel, action, ms = 5000) {
+    const toast = $('toast');
+    $('toastText').textContent = text;
+    const btn = $('toastAction');
+    btn.hidden = !action;
+    btn.textContent = actionLabel || '';
+    btn.onclick = () => {
+      hideToast();
+      action();
+    };
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, ms);
+  }
+
+  function hideToast() {
+    clearTimeout(toastTimer);
+    $('toast').hidden = true;
+  }
+
+  // 画面上部の帯。actions は { label, onClick } の配列。closable が false なら×を出さない。
+  function showBanner(text, { actions = [], closable = true } = {}) {
+    $('bannerText').textContent = text;
+    $('bannerActions').replaceChildren(...actions.map((a) => el('button', { class: 'btn', text: a.label, onclick: a.onClick })));
+    $('bannerClose').hidden = !closable;
+    $('banner').hidden = false;
+  }
+
+  function hideBanner() {
+    $('banner').hidden = true;
+    $('bannerActions').replaceChildren();
+  }
+  $('bannerClose').addEventListener('click', hideBanner);
+
+  function timestamp() {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+  }
+
+  function downloadText(name, text, type = 'application/json') {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const a = el('a', { href: url, download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // 保存データが読めなかったときの帯。退避できなかった場合は、利用者が選ぶまで保存を止めたままにする。
+  // 新しい版のデータは、このページでは扱えないが壊してもいけないので、退避できていても保存を止める。
+  const NEWER_TEXT = 'このページより新しい版のHTMLで保存されたデータがあります。新しい版のHTMLで開いてください。'
+    + 'データを守るため、このページでは保存しません。';
+  function showRecoveryBanner(text, recovery) {
+    // 読み出し自体に失敗した場合（raw が null）は、書き出せる元データが手元に無い。
+    const exportRaw = recovery.raw === null ? null : {
+      label: recovery.backupOk ? '退避したデータを書き出す' : '元のデータを書き出す',
+      onClick: () => downloadText(`weekly-timebox-unreadable-${timestamp()}.txt`, recovery.raw, 'text/plain'),
+    };
+    if (recovery.backupOk && !recovery.newer) {
+      showBanner(text, { actions: exportRaw ? [exportRaw] : [] });
+      return;
+    }
+    showBanner(recovery.newer ? NEWER_TEXT : text, {
+      closable: false,
+      actions: [...(exportRaw ? [exportRaw] : []), {
+        label: '破棄して使い始める',
+        onClick: () => confirmDialog({
+          title: '元のデータの破棄',
+          message: recovery.newer
+            ? '新しい版のデータを破棄し、このページの内容で保存を始めます。破棄したデータは元に戻せません。'
+            : '読み込めなかった元のデータを破棄し、今の内容で保存を始めます。破棄したデータは元に戻せません。',
+          note: '必要なら、先に「元のデータを書き出す」でファイルに残してください。',
+          okLabel: '破棄する',
+          danger: true,
+          onOk: () => {
+            saveBlocked = false;
+            hideBanner();
+            commit();
+          },
+        }),
+      }],
+    });
+  }
+
+  // ---- 画面の上に開く画面 ----
+
+  // 画面を開いている間は、後ろの画面（#app）を inert にして、キーボードでもマウスでも触れないようにする。
+  const appEl = $('app');
+  // onClose(reason) は、閉じる直前に一度だけ呼ばれる（編集画面が入力中の内容を保存するため）。
+  function openModal(dialog, onEscape, onClose) {
+    if (modal) modal.close();
+    const overlay = el('div', { class: 'overlay' }, [dialog]);
+    const prevFocus = document.activeElement;
+    document.body.append(overlay);
+    appEl.inert = true;
+    let closed = false;
+    modal = {
+      overlay,
+      onEscape,
+      close(reason) {
+        if (closed) return;
+        closed = true;
+        if (onClose) onClose(reason);
+        overlay.remove();
+        modal = null;
+        appEl.inert = false;
+        if (prevFocus && document.contains(prevFocus)) prevFocus.focus();
+      },
+    };
+    return modal;
+  }
+
+  function closeModal() {
+    if (modal) modal.close();
+  }
+
+  // ---- 編集画面 ----
+
+  const R = globalThis.TBRich;
+  const TEXT_COLORS = [
+    ['黒', '#242424'], ['赤', '#D13438'], ['オレンジ', '#CA5010'], ['緑', '#107C10'],
+    ['青', '#0F6CBD'], ['紫', '#8764B8'], ['灰色', '#69797E'],
+  ];
+  const SAVE_STATUS = {
+    saving: '保存しています…',
+    saved: '保存しました',
+    error: '保存できませんでした',
+    blocked: '保存を止めています（上の帯を見てください）',
+  };
+  const LINK_SCHEME = /^(https?:|mailto:)/i;
+  let editor = null;              // 開いている編集画面 { boxId, weekId, renderLog }
+  const logDrafts = new Map();    // 送らずに閉じた経過記録の入力（このタブを開いている間だけ残す）
+
+  // 変換中の Enter・Esc は、文字を確定するためのキーなので、送信や閉じる操作に使わない。
+  const isImeKey = (e) => e.isComposing || e.keyCode === 229;
+
+  function timeOptions(from, to, selected) {
+    const opts = [];
+    for (let m = from; m <= to; m += C.SLOT) {
+      opts.push(el('option', { value: String(m), text: C.formatTime(m), selected: m === selected }));
+    }
+    return opts;
+  }
+
+  // 貼り付けた文字を HTML にする。字下げ（行頭の空白とタブ）と、続けて並んだ空白が表示で消えないようにする。
+  function plainToPasteHtml(text) {
+    return String(text).split(/\r\n|\r|\n/)
+      .map((line) => C.plainToHtml(line.replace(/\t/g, '    ')).replace(/^ +| {2,}/g, (m) => '&nbsp;'.repeat(m.length)))
+      .join('<br>');
+  }
+
+  function autoGrow(ta) {
+    ta.style.height = 'auto';
+    ta.style.height = Math.min(ta.scrollHeight + 2, 160) + 'px';
+  }
+
+  // 編集画面を開く。新規は開いた時点で枠を作り、閉じたときに中身が空なら消す。
+  // 編集画面は枠の id と週の id だけを持ち、値は毎回 state から引く。
+  function openEditor(opts) {
+    const week = currentWeek();
+    let weekId = week.id;   // 別のタブで週ごと消されたときだけ、戻し入れた先の週に変わる
+    const isNew = opts.mode === 'new';
+    let boxId;
+    if (isNew) {
+      boxId = C.createBox(week, { day: opts.day, start: opts.start, end: opts.end }).id;
+    } else if (week.boxes.some((b) => b.id === opts.id)) {
+      boxId = opts.id;
+    } else {
+      return;
+    }
+    const getWeek = () => C.getWeek(state, weekId);
+    const getBox = () => getWeek()?.boxes.find((b) => b.id === boxId) || null;
+    const v = getBox();
+    selectedId = boxId;
+    render();
+
+    // ---- 上段と2段目 ----
+    const doneCheck = el('input', { type: 'checkbox', id: 'edDone', checked: v.done });
+    const titleInput = el('input', {
+      type: 'text', id: 'edTitle', class: 'ed-title', value: v.title, placeholder: 'タスク名',
+      maxLength: 200, 'aria-label': 'タスク名',
+    });
+    const daySel = el('select', { id: 'edDay', 'aria-label': '曜日' },
+      C.DAYS.map((d, i) => el('option', { value: String(i), text: d + '曜日', selected: i === v.day })));
+    const startSel = el('select', { id: 'edStart', 'aria-label': '開始' }, timeOptions(0, C.DAY_MIN - C.SLOT, v.start));
+    const endSel = el('select', { id: 'edEnd', 'aria-label': '終了' }, timeOptions(C.SLOT, C.DAY_MIN, v.end));
+    const timeError = el('span', { class: 'error-text', role: 'alert' });
+    const swatches = Object.entries(C.COLORS).map(([key, hex]) => el('input', {
+      type: 'radio', name: 'edColor', value: key, class: 'swatch', checked: key === v.color,
+      style: `--c:${hex}`, 'aria-label': COLOR_NAMES[key], title: COLOR_NAMES[key],
+    }));
+    const statusEl = el('span', { class: 'ed-status', id: 'edStatus', role: 'status', text: '変更は自動で保存されます' });
+    const setStatus = (s) => { statusEl.textContent = SAVE_STATUS[s] || ''; };
+
+    // ---- メモ ----
+    const memoEl = el('div', {
+      id: 'edMemo', class: 'memo', contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true',
+      'aria-label': 'メモ', 'data-placeholder': 'メモ（太字・色・チェックリストなどの書式や、画像を入れられます）',
+    });
+    memoEl.innerHTML = R.sanitize(v.memo);
+    hydrateImages(memoEl);
+
+    // ---- 自動保存 ----
+    // タスク名とメモは入力が0.4秒止まったら、それ以外は変えた時点で保存する。
+    let titleDirty = false;
+    let memoDirty = false;
+    let timer = 0;
+    let removedOnClose = null;   // 空のまま閉じて消した新規の枠（経過記録の「元に戻す」で戻すため）
+    // この編集画面で変えた項目。別のタブの変更を受けたとき、この項目だけを手元の値で上書きする。
+    const touched = new Set();
+    const memoValue = () => {
+      const html = R.sanitize(memoEl.innerHTML);
+      return C.isMemoEmpty(html) ? '' : html;
+    };
+    // 待たせているタスク名とメモを state に反映する（保存はしない）。反映したら true。
+    const applyPending = () => {
+      clearTimeout(timer);
+      timer = 0;
+      if (!titleDirty && !memoDirty) return false;
+      const w = getWeek();
+      if (!w || !getBox()) return false;
+      const patch = {};
+      if (titleDirty) patch.title = titleInput.value.trim();
+      if (memoDirty) patch.memo = memoValue();
+      titleDirty = false;
+      memoDirty = false;
+      for (const k of Object.keys(patch)) touched.add(k);
+      C.updateBox(w, boxId, patch);
+      return true;
+    };
+    const flush = () => {
+      if (applyPending()) commit();
+    };
+    const schedule = () => {
+      setStatus(saveBlocked ? 'blocked' : 'saving');
+      clearTimeout(timer);
+      timer = setTimeout(flush, 400);
+    };
+    const markMemo = () => {
+      memoDirty = true;
+      schedule();
+    };
+    const applyNow = (patch) => {
+      const w = getWeek();
+      if (!w || !getBox()) return;
+      for (const k of Object.keys(patch)) touched.add(k);
+      C.updateBox(w, boxId, patch);
+      commit();
+    };
+    titleInput.addEventListener('input', () => {
+      titleDirty = true;
+      schedule();
+    });
+    doneCheck.addEventListener('change', () => applyNow({ done: doneCheck.checked }));
+    daySel.addEventListener('change', () => applyNow({ day: Number(daySel.value) }));
+    const onTimeChange = () => {
+      const start = Number(startSel.value);
+      const end = Number(endSel.value);
+      if (end > start) {
+        timeError.textContent = '';
+        applyNow({ start, end });
+      } else {
+        timeError.textContent = '終了は開始より後の時刻にしてください（時刻はまだ反映していません）。';
+      }
+    };
+    startSel.addEventListener('change', onTimeChange);
+    endSel.addEventListener('change', onTimeChange);
+    for (const sw of swatches) sw.addEventListener('change', () => applyNow({ color: sw.value }));
+
+    // ---- メモの書式 ----
+    const selectionInMemo = () => {
+      const sel = window.getSelection();
+      if (!sel.rangeCount) return null;
+      const r = sel.getRangeAt(0);
+      return memoEl.contains(r.commonAncestorContainer) ? r : null;
+    };
+    const setRange = (r) => {
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+    };
+    const focusMemo = () => {
+      if (selectionInMemo() && document.activeElement === memoEl) return;
+      memoEl.focus();
+      if (!selectionInMemo()) {
+        const r = document.createRange();
+        r.selectNodeContents(memoEl);
+        r.collapse(false);
+        setRange(r);
+      }
+    };
+    const closestInMemo = (selector) => {
+      const r = selectionInMemo();
+      if (!r) return null;
+      const n = r.startContainer.nodeType === Node.ELEMENT_NODE ? r.startContainer : r.startContainer.parentElement;
+      const found = n && n.closest(selector);
+      return found && memoEl.contains(found) && found !== memoEl ? found : null;
+    };
+    const exec = (cmd, value = null) => {
+      focusMemo();
+      document.execCommand(cmd, false, value);
+      markMemo();
+      updatePressed();
+    };
+
+    // 箇条書き・番号付き・チェックリストの切り替え。チェックリストは ul.checklist として扱う。
+    const toggleList = (kind) => {
+      focusMemo();
+      const list = closestInMemo('li')?.parentElement;
+      const current = !list ? null
+        : list.localName === 'ol' ? 'ol'
+          : list.classList.contains('checklist') ? 'checklist' : 'ul';
+      const listCmd = kind === 'ol' ? 'insertOrderedList' : 'insertUnorderedList';
+      if (current === kind) {
+        document.execCommand(listCmd);   // 同じ種類ならリストを解除する
+      } else if (current && current !== 'ol' && kind !== 'ol') {
+        list.classList.toggle('checklist', kind === 'checklist');
+        if (kind !== 'checklist') for (const li of list.children) li.removeAttribute('data-checked');
+      } else {
+        document.execCommand(listCmd);
+        const made = closestInMemo('li')?.parentElement;
+        if (made && made.localName === 'ul') made.classList.toggle('checklist', kind === 'checklist');
+      }
+      markMemo();
+    };
+
+    const rtBtn = (cmd, label, title) => el('button', {
+      type: 'button', class: 'rt-btn', 'data-cmd': cmd, title, 'aria-label': title,
+    }, label);
+    const toolbar = el('div', { class: 'rt-toolbar', role: 'toolbar', 'aria-label': 'メモの書式' }, [
+      rtBtn('bold', el('b', { text: 'B' }), '太字（Ctrl+B）'),
+      rtBtn('italic', el('i', { text: 'I' }), '斜体（Ctrl+I）'),
+      rtBtn('underline', el('u', { text: 'U' }), '下線（Ctrl+U）'),
+      rtBtn('strike', el('s', { text: 'S' }), '取り消し線'),
+      rtBtn('color', el('span', { text: 'A', style: 'border-bottom:3px solid #D13438;padding:0 2px' }), '文字色'),
+      el('span', { class: 'rt-sep' }),
+      rtBtn('heading', '見出し', '見出し'),
+      rtBtn('ul', '・', '箇条書き'),
+      rtBtn('ol', '1.', '番号付きリスト'),
+      rtBtn('checklist', '☑', 'チェックリスト'),
+      el('span', { class: 'rt-sep' }),
+      rtBtn('link', 'リンク', 'リンク（Ctrl+K）'),
+      rtBtn('clear', '書式クリア', '書式のクリア'),
+    ]);
+    const colorRow = el('div', { class: 'rt-sub', hidden: true }, TEXT_COLORS.map(([name, hex]) => el('button', {
+      type: 'button', class: 'rt-color', style: `--c:${hex}`, title: name, 'aria-label': `文字色：${name}`, 'data-color': hex,
+    })));
+    const linkInput = el('input', { type: 'text', id: 'edLinkUrl', placeholder: 'https://…', 'aria-label': 'リンク先の URL' });
+    const linkRow = el('div', { class: 'rt-sub', hidden: true }, [
+      linkInput,
+      el('button', { type: 'button', class: 'btn small primary', id: 'edLinkOk', text: '設定' }),
+      el('button', { type: 'button', class: 'btn small', id: 'edUnlink', text: 'リンクを外す' }),
+      el('button', { type: 'button', class: 'btn small', id: 'edLinkCancel', text: 'やめる' }),
+    ]);
+
+    // ボタンを押してもメモの選択範囲が消えないよう、押した瞬間の既定の動作（入力位置の移動）を止める。
+    for (const bar of [toolbar, colorRow]) {
+      bar.addEventListener('mousedown', (e) => {
+        if (e.target.closest('button')) e.preventDefault();
+      });
+    }
+
+    const pressable = { bold: 'bold', italic: 'italic', underline: 'underline', strike: 'strikeThrough' };
+    const updatePressed = () => {
+      const inMemo = Boolean(selectionInMemo());
+      for (const [cmd, query] of Object.entries(pressable)) {
+        let on = false;
+        if (inMemo) {
+          try {
+            on = document.queryCommandState(query);
+          } catch { /* 判定できなければ押されていない表示にする */ }
+        }
+        toolbar.querySelector(`[data-cmd="${cmd}"]`).setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+    };
+    document.addEventListener('selectionchange', updatePressed);
+
+    // リンクの入力欄に移ると選択範囲が消えるので、開く前の範囲を覚えておく。
+    let savedRange = null;
+    const restoreRange = () => {
+      memoEl.focus();
+      if (savedRange) setRange(savedRange);
+      else focusMemo();
+    };
+    const selectLinkIfCollapsed = () => {
+      const sel = window.getSelection();
+      const a = closestInMemo('a');
+      if (a && sel.isCollapsed) {
+        const r = document.createRange();
+        r.selectNodeContents(a);
+        setRange(r);
+      }
+    };
+    const openLinkRow = () => {
+      const r = selectionInMemo();
+      savedRange = r ? r.cloneRange() : null;
+      const a = closestInMemo('a');
+      linkInput.value = a ? a.getAttribute('href') || '' : '';
+      colorRow.hidden = true;
+      linkRow.hidden = false;
+      linkInput.focus();
+      linkInput.select();
+    };
+    const closeLinkRow = () => {
+      linkRow.hidden = true;
+      restoreRange();
+    };
+    const applyLink = () => {
+      let url = linkInput.value.trim();
+      closeLinkRow();
+      if (!url) return;
+      if (!LINK_SCHEME.test(url)) url = (/^[^/\s]+@[^/\s]+$/.test(url) ? 'mailto:' : 'https://') + url;
+      selectLinkIfCollapsed();
+      if (window.getSelection().isCollapsed) {
+        document.execCommand('insertHTML', false, `<a href="${C.plainToHtml(url)}">${C.plainToHtml(url)}</a>`);
+      } else {
+        document.execCommand('createLink', false, url);
+      }
+      markMemo();
+    };
+    const removeLink = () => {
+      closeLinkRow();
+      selectLinkIfCollapsed();
+      document.execCommand('unlink');
+      markMemo();
+    };
+    $id(linkRow, 'edLinkOk').addEventListener('click', applyLink);
+    $id(linkRow, 'edUnlink').addEventListener('click', removeLink);
+    $id(linkRow, 'edLinkCancel').addEventListener('click', closeLinkRow);
+    linkInput.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) {
+        if (e.key === 'Escape') e.stopPropagation();
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        applyLink();
+      } else if (e.key === 'Escape') {
+        // Esc はリンクの入力だけをやめる（編集画面は閉じない）
+        e.preventDefault();
+        e.stopPropagation();
+        closeLinkRow();
+      }
+    });
+
+    const commands = {
+      bold: () => exec('bold'),
+      italic: () => exec('italic'),
+      underline: () => exec('underline'),
+      strike: () => exec('strikeThrough'),
+      color: () => {
+        colorRow.hidden = !colorRow.hidden;
+        linkRow.hidden = true;
+      },
+      heading: () => exec('formatBlock', closestInMemo('h3') ? 'div' : 'h3'),
+      ul: () => toggleList('ul'),
+      ol: () => toggleList('ol'),
+      checklist: () => toggleList('checklist'),
+      link: () => openLinkRow(),
+      clear: () => exec('removeFormat'),
+    };
+    toolbar.addEventListener('click', (e) => {
+      const b = e.target.closest('.rt-btn');
+      if (b) commands[b.dataset.cmd]();
+    });
+    colorRow.addEventListener('click', (e) => {
+      const b = e.target.closest('.rt-color');
+      if (!b) return;
+      exec('foreColor', b.dataset.color);
+      colorRow.hidden = true;
+    });
+
+    memoEl.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openLinkRow();
+      }
+    });
+
+    memoEl.addEventListener('input', (e) => {
+      // Enter で増えた空のチェック項目は、元の項目のチェックを引き継がない。
+      if (e.inputType === 'insertParagraph') {
+        const li = closestInMemo('li');
+        if (li && li.hasAttribute('data-checked') && li.textContent === '') li.removeAttribute('data-checked');
+      }
+      markMemo();
+    });
+
+    // チェック欄（項目の左22px）を押したらチェックを切り替える。
+    memoEl.addEventListener('mousedown', (e) => {
+      const li = e.target.closest('li');
+      if (!li || !memoEl.contains(li) || !li.parentElement.classList.contains('checklist')) return;
+      if (e.clientX - li.getBoundingClientRect().left > 22) return;
+      e.preventDefault();
+      if (li.getAttribute('data-checked') === 'true') li.removeAttribute('data-checked');
+      else li.setAttribute('data-checked', 'true');
+      markMemo();
+    });
+
+    // リンクは Ctrl+クリックで新しいタブに開く（ふつうのクリックは文字の編集のため）。
+    memoEl.addEventListener('click', (e) => {
+      const a = e.target.closest('a[href]');
+      if (!a || !memoEl.contains(a) || !(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      const href = a.getAttribute('href');
+      if (LINK_SCHEME.test(href)) window.open(href, '_blank', 'noopener,noreferrer');
+    });
+    memoEl.addEventListener('mouseover', (e) => {
+      const a = e.target.closest('a[href]');
+      if (a && memoEl.contains(a)) a.title = `${a.getAttribute('href')}\nCtrl+クリックで開く`;
+    });
+
+    // 貼り付けとドロップは、許可した書式だけに安全化してから入れる。入れたら true。
+    // 文字があれば文字を優先する（Excel のセル範囲のように、文字と画像の両方が入っている場合があるため）。
+    const insertClean = (html, text) => {
+      let clean = html ? R.sanitize(html) : '';
+      // 安全化で空になった HTML（文字がボタンの中だけにある場合など）は、文字として貼る。
+      if (C.isMemoEmpty(clean) && text) clean = plainToPasteHtml(text);
+      if (C.isMemoEmpty(clean)) return false;
+      document.execCommand('insertHTML', false, clean);
+      hydrateImages(memoEl);   // 別の枠のメモから写した画像
+      markMemo();
+      return true;
+    };
+    // 文字が無く画像のファイルだけのとき（スクリーンショットなど）は、画像を保存してから入力位置に入れる。
+    const insertImages = async (files) => {
+      if (!files.length) return;
+      const images = files.filter(isImageFile);
+      if (images.length < files.length) showToast('画像以外のファイルは貼り付けできません');
+      if (!images.length) return;
+      const r = selectionInMemo();
+      const saved = r ? r.cloneRange() : null;
+      const stored = await storeImages(images);
+      if (!stored.length || !memoEl.isConnected) return;
+      memoEl.focus();
+      if (saved && memoEl.contains(saved.startContainer)) setRange(saved);
+      else focusMemo();
+      document.execCommand('insertHTML', false, stored.map((s) => `<img data-img="${s.id}" src="${s.url}" alt="画像">`).join(''));
+      hydrateImages(memoEl);
+      markMemo();
+    };
+    memoEl.addEventListener('paste', (e) => {
+      e.preventDefault();
+      const dt = e.clipboardData;
+      if (!dt) return;
+      if (!insertClean(dt.getData('text/html'), dt.getData('text/plain'))) insertImages(filesOf(dt));
+    });
+    // メモの画像はダブルクリックで大きく表示する。
+    memoEl.addEventListener('dblclick', (e) => {
+      const img = e.target.closest('img[data-img]');
+      if (!img || !memoEl.contains(img) || img.classList.contains('img-missing') || !img.src) return;
+      e.preventDefault();
+      showImageViewer(img.src);
+    });
+    let internalDrag = false;
+    memoEl.addEventListener('dragstart', () => { internalDrag = true; });
+    memoEl.addEventListener('dragend', () => { internalDrag = false; });
+    memoEl.addEventListener('dragover', (e) => {
+      if (e.dataTransfer && !internalDrag) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }
+    });
+    memoEl.addEventListener('drop', (e) => {
+      if (internalDrag) return;   // メモの中での移動は、ブラウザーの動作に任せる
+      e.preventDefault();
+      e.stopPropagation();
+      const dt = e.dataTransfer;
+      if (!dt) return;
+      const pos = document.caretRangeFromPoint ? document.caretRangeFromPoint(e.clientX, e.clientY) : null;
+      memoEl.focus();
+      if (pos && memoEl.contains(pos.startContainer)) setRange(pos);
+      if (!insertClean(dt.getData('text/html'), dt.getData('text/plain'))) insertImages(filesOf(dt));
+    });
+
+    // ---- 経過記録 ----
+    const logCount = el('span', { class: 'log-count' });
+    const logList = el('div', { id: 'edLogList', class: 'log-list' });
+    const logInput = el('textarea', {
+      id: 'edLogInput', class: 'log-input', rows: 2, placeholder: '経過を書く（画像は貼り付けかドロップで添付）',
+      'aria-label': '経過記録の入力',
+    });
+    const draft = logDrafts.get(boxId);
+    logInput.value = draft ? draft.text : '';
+    // 送る前の添付（{ id, url }）。画像は貼った時点で保存済み。閉じても下書きとして残す。
+    const attachments = draft ? draft.images.slice() : [];
+    const attachEl = el('div', { class: 'log-attach', 'aria-label': '添付する画像' });
+    const renderAttach = () => {
+      attachEl.hidden = attachments.length === 0;
+      attachEl.replaceChildren(...attachments.map((a) => el('div', { class: 'attach-item' }, [
+        el('img', { src: a.url, alt: '添付する画像' }),
+        el('button', {
+          type: 'button', class: 'attach-x', title: '添付を外す', 'aria-label': '添付を外す', text: '×',
+          onclick: () => {
+            const i = attachments.indexOf(a);
+            if (i >= 0) attachments.splice(i, 1);
+            renderAttach();
+            logInput.focus();
+          },
+        }),
+      ])));
+    };
+    const addAttachments = async (files) => {
+      const images = files.filter(isImageFile);
+      if (images.length < files.length) showToast('画像以外のファイルは貼り付けできません');
+      if (!images.length) return;
+      attachments.push(...await storeImages(images));
+      renderAttach();
+    };
+    logInput.addEventListener('paste', (e) => {
+      const dt = e.clipboardData;
+      if (!dt) return;
+      const files = filesOf(dt);
+      if (!files.length || dt.getData('text/plain')) return;   // 文字があれば文字を貼る（ブラウザーの動作のまま）
+      e.preventDefault();
+      addAttachments(files);
+    });
+    const sendBtn = el('button', { type: 'button', class: 'btn small primary', id: 'edLogSend', text: '送信' });
+    let editingLogId = null;
+
+    const renderLog = () => {
+      const box = getBox();
+      const log = box ? box.log : [];
+      logCount.textContent = log.length ? `（${log.length}件）` : '';
+      if (!log.length) {
+        logList.replaceChildren(el('div', {
+          class: 'log-empty', text: 'まだ記録はありません。進み具合・決めたこと・気づいたことを書いておけます。',
+        }));
+        return;
+      }
+      const now = Date.now();
+      logList.replaceChildren(...log.map((entry) => logItem(entry, now)));
+      hydrateImages(logList);
+    };
+
+    const logItem = (entry, now) => {
+      const meta = el('div', {
+        class: 'log-meta',
+        text: C.formatLogTime(entry.at, now) + (entry.editedAt ? '（編集済み）' : ''),
+      });
+      const item = el('div', { class: 'log-item', 'data-id': entry.id }, meta);
+      if (entry.id === editingLogId) {
+        const ta = el('textarea', { class: 'log-edit', rows: 2, 'aria-label': '経過記録の編集' });
+        ta.value = entry.text;
+        ta.addEventListener('input', () => autoGrow(ta));
+        ta.addEventListener('keydown', (e) => {
+          if (isImeKey(e)) {
+            if (e.key === 'Escape') e.stopPropagation();
+            return;
+          }
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            finishEdit(entry.id, ta.value, true);
+          } else if (e.key === 'Escape') {
+            // Esc は記録の編集だけを取り消す（編集画面は閉じない）
+            e.preventDefault();
+            e.stopPropagation();
+            cancelEdit();
+          }
+        });
+        ta.addEventListener('blur', () => {
+          if (editingLogId === entry.id) finishEdit(entry.id, ta.value, false);
+        });
+        item.append(ta, el('div', { class: 'log-hint', text: 'Enterで確定・Escで取り消し・Shift+Enterで改行' }));
+        if (entry.images && entry.images.length) item.append(logImages(entry));
+        return item;
+      }
+      if (entry.text) {
+        const text = el('div', { class: 'log-text' });
+        text.append(R.linkify(entry.text));
+        item.append(text);
+      }
+      if (entry.images && entry.images.length) item.append(logImages(entry));
+      item.append(el('div', { class: 'log-actions' }, [
+        el('button', { type: 'button', text: '編集', onclick: () => startEdit(entry.id) }),
+        el('button', { type: 'button', text: '削除', onclick: () => deleteLog(entry.id) }),
+      ]));
+      return item;
+    };
+
+    // 記録の画像は縮小して並べ、押すと大きく表示する。
+    const logImages = (entry) => el('div', { class: 'log-images' }, entry.images.map((id) => el('img', {
+      class: 'log-thumb', 'data-img': id, alt: '画像', tabindex: '0', title: '押すと大きく表示',
+    })));
+    const openThumb = (e) => {
+      const img = e.target.closest('img.log-thumb');
+      if (!img || img.classList.contains('img-missing') || !img.src) return false;
+      showImageViewer(img.src);
+      return true;
+    };
+    logList.addEventListener('click', openThumb);
+    logList.addEventListener('keydown', (e) => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('img.log-thumb') && openThumb(e)) e.preventDefault();
+    });
+
+    const startEdit = (id) => {
+      editingLogId = id;
+      renderLog();
+      const ta = logList.querySelector('.log-edit');
+      if (!ta) return;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+      autoGrow(ta);
+    };
+    const finishEdit = (id, text, refocus) => {
+      editingLogId = null;
+      const box = getBox();
+      const entry = box && box.log.find((x) => x.id === id);
+      // 画像の付いた記録は文字を空にしてもよい（updateLog が判断する）。
+      if (entry && text.trim() !== entry.text && C.updateLog(box, id, text, Date.now())) {
+        touched.add('log');
+        commit();
+      }
+      renderLog();
+      if (refocus) logInput.focus();
+    };
+    const cancelEdit = () => {
+      editingLogId = null;
+      renderLog();
+      logInput.focus();
+    };
+    const deleteLog = (id) => {
+      const box = getBox();
+      const removed = box && C.removeLog(box, id);
+      if (!removed) return;
+      touched.add('log');
+      commit();
+      renderLog();
+      showToast('経過記録を削除しました', '元に戻す', () => {
+        // 記録を消して空になった新規の枠は、閉じたときに枠ごと消えている。その場合は枠から戻す。
+        if (!getBox() && removedOnClose && getWeek()) {
+          C.restoreBox(getWeek(), removedOnClose);
+          removedOnClose = null;
+        }
+        const b = getBox();
+        if (!b || b.log.some((x) => x.id === removed.entry.id)) return;
+        C.restoreLog(b, removed);
+        touched.add('log');
+        commit();
+        if (editor && editor.boxId === boxId) editor.renderLog();
+      });
+    };
+    const sendLog = () => {
+      const box = getBox();
+      if (!box || !C.addLog(box, logInput.value, Date.now(), attachments.map((a) => a.id))) return;
+      touched.add('log');
+      attachments.splice(0);
+      renderAttach();
+      logInput.value = '';
+      autoGrow(logInput);
+      commit();
+      renderLog();
+      logList.scrollTop = logList.scrollHeight;
+    };
+    logInput.addEventListener('input', () => autoGrow(logInput));
+    logInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !isImeKey(e)) {
+        e.preventDefault();
+        sendLog();
+      }
+    });
+    sendBtn.addEventListener('click', () => {
+      sendLog();
+      logInput.focus();
+    });
+
+    // ---- 閉じる ----
+    // reason：'delete'（削除ボタン）、'external'（別のタブの変更で閉じる）、それ以外はふつうに閉じる。
+    const onClose = (reason) => {
+      if (reason !== 'external') flush();
+      clearTimeout(timer);
+      document.removeEventListener('selectionchange', updatePressed);
+      pendingFlush = null;
+      onSaveStatus = null;
+      editor = null;
+      // 添付は同じ配列を渡すので、閉じた後に保存し終えた画像も下書きに入る。
+      if (logInput.value.trim() || attachments.length) logDrafts.set(boxId, { text: logInput.value, images: attachments });
+      else logDrafts.delete(boxId);
+      if (reason === 'external' || reason === 'delete') return;
+      const box = getBox();
+      if (isNew && box && C.isBoxEmpty(box)) {
+        removedOnClose = C.removeBox(getWeek(), boxId);
+        selectedId = null;
+        commit();
+      }
+    };
+
+    // 入力欄のあたりに画像のファイルを落としたら添付にする（文字のドロップはブラウザーの動作のまま）。
+    const compose = el('div', { class: 'log-compose' }, [
+      attachEl,
+      logInput,
+      el('div', { class: 'log-compose-row' }, [
+        el('span', { class: 'log-hint', text: 'Enterで送信・Shift+Enterで改行' }),
+        sendBtn,
+      ]),
+    ]);
+    compose.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer || ![...e.dataTransfer.types].includes('Files')) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    });
+    compose.addEventListener('drop', (e) => {
+      const files = e.dataTransfer ? filesOf(e.dataTransfer) : [];
+      if (!files.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      addAttachments(files);
+    });
+    renderAttach();
+
+    const deleteBtn = el('button', { type: 'button', class: 'btn danger', id: 'edDelete', text: '削除' });
+    const closeBtn = el('button', { type: 'button', class: 'btn primary', id: 'edClose', text: '閉じる' });
+    const xBtn = el('button', { type: 'button', class: 'icon-btn ed-x', id: 'edX', title: '閉じる（Esc）', 'aria-label': '閉じる', text: '×' });
+
+    const dialog = el('div', { class: 'dialog editor', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'edHeading' }, [
+      el('div', { class: 'ed-head' }, [
+        el('h2', { id: 'edHeading', class: 'ed-caption', text: isNew ? '新しいタスク' : 'タスクの編集' }),
+        el('div', { class: 'ed-title-row' }, [
+          el('label', { class: 'ed-done' }, [doneCheck, '完了']),
+          titleInput,
+          xBtn,
+        ]),
+      ]),
+      el('div', { class: 'ed-meta' }, [
+        el('div', { class: 'time-row' }, [daySel, startSel, el('span', { text: '〜' }), endSel]),
+        el('div', { class: 'swatches', role: 'radiogroup', 'aria-label': '色' }, swatches),
+        timeError,
+      ]),
+      el('div', { class: 'ed-body' }, [
+        el('section', { class: 'memo-pane', 'aria-label': 'メモ' }, [
+          el('div', { class: 'pane-label', text: 'メモ' }),
+          toolbar, colorRow, linkRow, memoEl,
+        ]),
+        el('section', { class: 'log-pane', 'aria-label': '経過記録' }, [
+          el('div', { class: 'pane-label' }, ['経過記録', logCount]),
+          logList,
+          compose,
+        ]),
+      ]),
+      el('div', { class: 'ed-foot' }, [deleteBtn, statusEl, el('span', { class: 'spacer' }), closeBtn]),
+    ]);
+
+    const handle = openModal(dialog, () => handle.close(), onClose);
+    closeBtn.addEventListener('click', () => handle.close());
+    xBtn.addEventListener('click', () => handle.close());
+    deleteBtn.addEventListener('click', () => {
+      handle.close('delete');
+      deleteBox(boxId, weekId);
+    });
+    titleInput.addEventListener('keydown', (e) => {
+      // タスク名で Enter を押したら閉じる（名前だけ入れてすぐ登録できるように）
+      if (e.key === 'Enter' && !isImeKey(e)) {
+        e.preventDefault();
+        handle.close();
+      }
+    });
+    dialog.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !isImeKey(e)) {
+        e.preventDefault();
+        handle.close();
+      }
+    });
+
+    // ---- 別のタブの変更を受けたとき ----
+    // 読み込み直した状態 next の同じ枠に、この編集画面で変えた項目だけを手元の値で重ねる。
+    // 別のタブで枠や週が消されていたら、手元の枠を元の週（週も無ければ表示中の週）に戻し入れる。
+    // 戻り値：'layered'（値を重ねた・戻し入れた。保存し直す）、'none'（何も変えない）、
+    // 'gone'（何も変えていない枠が別のタブで消された。編集画面を閉じる）。
+    // 重ねた値が読み込んだ値と同じなら保存し直さない（2つのタブが互いの保存に反応し続けないため）。
+    const mergeInto = (next) => {
+      applyPending();
+      const local = getBox();
+      if (!local) return 'none';
+      let w = C.getWeek(next, weekId);
+      const target = w && w.boxes.find((b) => b.id === boxId);
+      if (target) {
+        let changed = false;
+        for (const k of touched) {
+          if (JSON.stringify(target[k]) === JSON.stringify(local[k])) continue;
+          target[k] = structuredClone(local[k]);
+          changed = true;
+        }
+        return changed ? 'layered' : 'none';
+      }
+      // 見ていただけの既存の枠は、別のタブで消したとおりにする。
+      if (!isNew && touched.size === 0) return 'gone';
+      if (!w) {
+        w = C.getWeek(next, next.currentWeekId) || next.weeks[0];
+        weekId = w.id;
+      }
+      w.boxes.push(structuredClone(local));
+      return 'layered';
+    };
+    // 入れ替わった state に合わせて、この編集画面で変えていない項目の表示を更新する。
+    let shownMemo = v.memo;
+    const refresh = () => {
+      const box = getBox();
+      if (!box) return;
+      if (!touched.has('title') && !titleDirty && titleInput.value !== box.title) titleInput.value = box.title;
+      if (!touched.has('memo') && !memoDirty && box.memo !== shownMemo) {
+        memoEl.innerHTML = R.sanitize(box.memo);
+        hydrateImages(memoEl);
+        shownMemo = box.memo;
+      }
+      if (!touched.has('done')) doneCheck.checked = box.done;
+      if (!touched.has('day')) daySel.value = String(box.day);
+      if (!touched.has('start') && !touched.has('end')) {
+        startSel.value = String(box.start);
+        endSel.value = String(box.end);
+      }
+      if (!touched.has('color')) for (const sw of swatches) sw.checked = sw.value === box.color;
+      if (editingLogId === null) renderLog();
+    };
+
+    editor = {
+      boxId,
+      get weekId() { return weekId; },
+      renderLog,
+      mergeInto,
+      refresh,
+    };
+    pendingFlush = flush;
+    onSaveStatus = setStatus;
+    renderLog();
+    autoGrow(logInput);
+    logList.scrollTop = logList.scrollHeight;
+    titleInput.focus();
+    titleInput.setSelectionRange(titleInput.value.length, titleInput.value.length);
+  }
+
+  // 作ったばかりで文書にまだ入っていない要素の中から id で探す。
+  function $id(root, id) {
+    return root.querySelector('#' + CSS.escape(id));
+  }
+
+  // ---- キーボード ----
+
+  const isTyping = (t) => t instanceof Element && !!t.closest('input, textarea, select, [contenteditable]');
+
+  document.addEventListener('keydown', (e) => {
+    // 変換中のキー（Esc で変換を取り消す、Enter で確定する など）は、画面の操作に使わない。
+    if (e.isComposing || e.keyCode === 229) return;
+    if (modal) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        modal.onEscape();
+      }
+      return;
+    }
+    if (isTyping(e.target)) return;
+    if (e.key === 'Escape') {
+      if (drag) {
+        endDrag();
+      } else {
+        setSelected(null);
+      }
+      return;
+    }
+    if (!selectedId) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      deleteBox(selectedId);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      openEditor({ mode: 'edit', id: selectedId });
+    }
+  });
+
+  // ---- 週の切り替えと名前の変更 ----
+
+  function openWeekAt(index) {
+    const week = state.weeks[index];
+    if (!week) return;
+    state.currentWeekId = week.id;
+    selectedId = null;
+    commit();
+  }
+
+  $('prevWeek').addEventListener('click', () => openWeekAt(state.weeks.indexOf(currentWeek()) - 1));
+  $('nextWeek').addEventListener('click', () => openWeekAt(state.weeks.indexOf(currentWeek()) + 1));
+  $('addWeek').addEventListener('click', () => {
+    C.addWeek(state);
+    selectedId = null;
+    commit();
+  });
+
+  const weekNameBtn = $('weekName');
+  const weekNameInput = $('weekNameInput');
+
+  weekNameBtn.addEventListener('click', () => {
+    weekNameInput.value = currentWeek().name;
+    weekNameBtn.hidden = true;
+    weekNameInput.hidden = false;
+    weekNameInput.focus();
+    weekNameInput.select();
+  });
+
+  function finishRename(save) {
+    if (weekNameInput.hidden) return;
+    weekNameInput.hidden = true;
+    weekNameBtn.hidden = false;
+    if (save && C.renameWeek(state, currentWeek().id, weekNameInput.value)) commit();
+    else render();
+  }
+
+  weekNameInput.addEventListener('keydown', (e) => {
+    if (isImeKey(e)) return;   // 変換中の Enter・Esc は文字の確定・取り消しに使う
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      finishRename(true);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      finishRename(false);
+    }
+  });
+  weekNameInput.addEventListener('blur', () => finishRename(true));
+
+  // ---- 確認とお知らせの画面 ----
+
+  // 確認画面。誤操作を防ぐため、最初は「やめる」に入力位置を置く。
+  function confirmDialog({ title, message, note, okLabel, danger, onOk, onCancel }) {
+    const cancel = () => {
+      closeModal();
+      if (onCancel) onCancel();
+    };
+    const cancelBtn = el('button', { class: 'btn', id: 'cfCancel', text: 'やめる', onclick: cancel });
+    const dialog = el('div', { class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'cfHeading' }, [
+      el('h2', { id: 'cfHeading', text: title }),
+      el('p', { text: message }),
+      note ? el('p', { class: 'note', text: note }) : null,
+      el('div', { class: 'dialog-actions' }, [
+        el('span', { class: 'spacer' }),
+        cancelBtn,
+        el('button', {
+          class: danger ? 'btn danger-fill' : 'btn primary', id: 'cfOk', text: okLabel,
+          onclick: () => { closeModal(); onOk(); },
+        }),
+      ]),
+    ]);
+    openModal(dialog, cancel);
+    cancelBtn.focus();
+  }
+
+  function messageDialog(title, message) {
+    const closeBtn = el('button', { class: 'btn primary', id: 'msgClose', text: '閉じる', onclick: closeModal });
+    openModal(el('div', { class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'msgHeading' }, [
+      el('h2', { id: 'msgHeading', text: title }),
+      el('p', { text: message }),
+      el('div', { class: 'dialog-actions' }, [el('span', { class: 'spacer' }), closeBtn]),
+    ]), closeModal);
+    closeBtn.focus();
+  }
+
+  // ---- 週の一覧と削除 ----
+
+  function openWeekList(preselected = []) {
+    const selected = new Set(preselected.filter((id) => C.getWeek(state, id)));
+    const deleteBtn = el('button', { class: 'btn danger', id: 'wlDelete' });
+    const allCheck = el('input', { type: 'checkbox', 'aria-label': 'すべて選択' });
+    const rowChecks = [];
+
+    const refresh = () => {
+      deleteBtn.disabled = selected.size === 0;
+      deleteBtn.textContent = selected.size ? `選択した週を削除（${selected.size}）` : '選択した週を削除';
+      allCheck.checked = selected.size === state.weeks.length;
+      allCheck.indeterminate = selected.size > 0 && selected.size < state.weeks.length;
+    };
+
+    const rows = state.weeks.map((w) => {
+      const isCurrent = w.id === state.currentWeekId;
+      const total = C.dayTotals(w).reduce((a, b) => a + b, 0);
+      const cb = el('input', {
+        type: 'checkbox', checked: selected.has(w.id), 'aria-label': `${w.name}を選択`,
+        onchange: (e) => {
+          if (e.target.checked) selected.add(w.id);
+          else selected.delete(w.id);
+          refresh();
+        },
+      });
+      rowChecks.push([cb, w.id]);
+      return el('tr', { class: isCurrent ? 'current' : null }, [
+        el('td', { class: 'chk' }, cb),
+        el('td', { class: 'wl-name', text: w.name + (isCurrent ? '（表示中）' : '') }),
+        el('td', { class: 'num', text: `${w.boxes.length}件` }),
+        el('td', { class: 'num', text: C.formatDuration(total) || '0h' }),
+        el('td', {}, el('button', {
+          class: 'btn small', text: '開く',
+          onclick: () => {
+            state.currentWeekId = w.id;
+            selectedId = null;
+            closeModal();
+            commit();
+          },
+        })),
+      ]);
+    });
+
+    allCheck.addEventListener('change', () => {
+      for (const [cb, id] of rowChecks) {
+        cb.checked = allCheck.checked;
+        if (allCheck.checked) selected.add(id);
+        else selected.delete(id);
+      }
+      refresh();
+    });
+
+    deleteBtn.addEventListener('click', () => {
+      const ids = [...selected];
+      const weekCount = ids.length;
+      const boxCount = C.countBoxes(state, ids);
+      const all = weekCount === state.weeks.length;
+      closeModal();
+      confirmDialog({
+        title: '週の削除',
+        message: `選択した${weekCount}週（タスク${boxCount}件）を削除します。この操作は元に戻せません。`,
+        note: (all ? `すべての週を削除すると、空の「週${state.nextWeekNo}」が1つ作られます。` : '')
+          + '必要なら、先に「書き出し」でバックアップしてください。',
+        okLabel: '削除する',
+        danger: true,
+        onOk: () => {
+          C.deleteWeeks(state, ids);
+          selectedId = null;
+          commit();
+          showToast(`${weekCount}週を削除しました`);
+        },
+        onCancel: () => openWeekList(ids),
+      });
+    });
+
+    const dialog = el('div', { class: 'dialog wide', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'wlHeading' }, [
+      el('h2', { id: 'wlHeading', text: '週の一覧' }),
+      el('div', { class: 'week-list-scroll' }, el('table', { class: 'week-table' }, [
+        el('thead', {}, el('tr', {}, [
+          el('th', { class: 'chk' }, allCheck),
+          el('th', { text: '週の名前' }),
+          el('th', { class: 'num', text: 'タスク数' }),
+          el('th', { class: 'num', text: '合計時間' }),
+          el('th', { text: '' }),
+        ])),
+        el('tbody', {}, rows),
+      ])),
+      el('p', { class: 'note', id: 'wlSize', style: 'margin:8px 0 0', text: `保存データの大きさ：${C.formatBytes(C.dataSize(state))}` }),
+      el('div', { class: 'dialog-actions' }, [
+        deleteBtn,
+        el('span', { class: 'spacer' }),
+        el('button', { class: 'btn', id: 'wlClose', text: '閉じる', onclick: closeModal }),
+      ]),
+    ]);
+    openModal(dialog, closeModal);
+    refresh();
+    $('wlClose').focus();
+    imageStats().then(({ count, size }) => {
+      const p = dialog.querySelector('#wlSize');
+      if (p && count) p.textContent += `（このほかに画像 ${count}枚・${C.formatBytes(size)}）`;
+    }, () => {});
+  }
+
+  $('openWeekList').addEventListener('click', () => openWeekList());
+
+  // ---- 書き出しと読み込み ----
+
+  // 書き出しには、状態から参照している画像だけを Base64 で入れる。
+  $('exportBtn').addEventListener('click', async () => {
+    const name = `weekly-timebox-${timestamp()}.json`;
+    const images = {};
+    let missing = 0;
+    for (const id of C.collectImageIds(state)) {
+      try {
+        const rec = await idbStore.get(IMG_PREFIX + id);
+        if (rec && rec.blob instanceof Blob && C.IMAGE_TYPES.includes(rec.type)) {
+          images[id] = { type: rec.type, data: await blobToBase64(rec.blob) };
+        } else {
+          missing += 1;
+        }
+      } catch {
+        missing += 1;
+      }
+    }
+    const data = JSON.parse(C.serialize(state));
+    if (Object.keys(images).length) data.images = images;
+    downloadText(name, JSON.stringify(data, null, 2));
+    showToast(missing ? `${name} を書き出しました（見つからない画像が${missing}枚ありました）` : `${name} を書き出しました`);
+  });
+
+  const importFile = $('importFile');
+  $('importBtn').addEventListener('click', () => {
+    importFile.value = '';
+    importFile.click();
+  });
+
+  importFile.addEventListener('change', async () => {
+    const file = importFile.files[0];
+    if (!file) return;
+    let text;
+    try {
+      text = await file.text();
+    } catch {
+      messageDialog('読み込めませんでした', `${file.name} を開けませんでした。`);
+      return;
+    }
+    const r = C.parseImport(text);
+    if (!r.ok) {
+      messageDialog('読み込めませんでした', `${file.name}：${r.error}`);
+      return;
+    }
+    // ファイルの中のメモは誰が書いたか分からないので、許可した書式だけに安全化してから使う。
+    for (const w of r.state.weeks) for (const b of w.boxes) b.memo = R.sanitize(b.memo);
+    const allIds = (s) => s.weeks.map((w) => w.id);
+    confirmDialog({
+      title: 'データの読み込み',
+      message: `現在のデータ（${state.weeks.length}週・${C.countBoxes(state, allIds(state))}件）を、`
+        + `読み込むデータ（${r.state.weeks.length}週・${C.countBoxes(r.state, allIds(r.state))}件）で置き換えます。`,
+      note: '現在のデータを残したい場合は、先に「書き出し」をしてください。',
+      okLabel: '置き換える',
+      onOk: async () => {
+        // 画像を先に保存してから状態を置き換える（保存データが参照する画像が先に存在するように）。
+        try {
+          for (const [id, img] of Object.entries(r.images)) {
+            const blob = base64ToBlob(img.data, img.type);
+            let width = 0;
+            let height = 0;
+            try {
+              const bmp = await createImageBitmap(blob);
+              ({ width, height } = bmp);
+              bmp.close();
+            } catch { /* 読めない画像は、表示するときに壊れた画像として見える */ }
+            await idbStore.put(IMG_PREFIX + id, { id, type: img.type, blob, width, height, size: blob.size, createdAt: Date.now() });
+            const old = imageUrls.get(id);
+            if (old) {
+              URL.revokeObjectURL(old);
+              imageUrls.delete(id);
+            }
+          }
+        } catch {
+          messageDialog('読み込めませんでした', `${file.name}：画像を保存できませんでした。今のデータはそのままです。`);
+          return;
+        }
+        state = r.state;
+        selectedId = null;
+        commit();
+        showToast(`${file.name} を読み込みました`);
+      },
+    });
+  });
+
+  // ---- 別のタブでの変更 ----
+
+  // 同じファイルを2つのタブで開いたとき、片方の保存でもう片方の変更が消えないよう、
+  // 別のタブが保存したら読み込み直す。開いていた週が残っていれば、その週を表示し続ける。
+  // 保存データが消された・読めない値になった場合は、このタブの内容が最後の写しなので捨てない。
+  let loading = true;           // 起動時の読み込みが終わるまで true
+  let reloadAfterLoad = false;  // 読み込み中に別のタブの保存の知らせが届いた
+
+  async function reloadFromStore() {
+    let value;
+    try {
+      value = await idbStore.get(C.STATE_KEY);
+    } catch {
+      return;
+    }
+    applyExternalChange(C.readExternalChange(value));
+  }
+
+  if (channel) {
+    channel.onmessage = (e) => {
+      if (!e.data || e.data.type !== 'saved' || e.data.from === tabId) return;
+      // 読み込み中に届いた知らせは、読み込みが終わってから読み直す（先に読んだ古い状態で上書きしないため）。
+      if (loading) {
+        reloadAfterLoad = true;
+        return;
+      }
+      reloadFromStore();
+    };
+  }
+
+  // 第1版のページが別のタブで開いたままだと、そこでの入力は localStorage に書かれ、この版には届かない。
+  window.addEventListener('storage', (e) => {
+    if (e.key !== C.LEGACY_KEY || e.newValue === null) return;
+    if (!$('banner').hidden && $('bannerClose').hidden) return;   // 保存を止めている知らせは消さない
+    showBanner('第1版のページが別のタブで開いています。そのタブで入力した内容は、このページには届きません。第1版のタブを閉じてください。');
+  });
+
+  // 「元に戻す」の付いた通知が出ている間は、別の知らせで上書きしない。
+  const toastHasAction = () => !$('toast').hidden && !$('toastAction').hidden;
+
+  function applyExternalChange(change) {
+    if (change.kind === 'removed') {
+      if (saveBlocked) return;
+      persist();
+      showBanner('保存データが別のページで消されたため、このタブの内容で保存し直しました。');
+      return;
+    }
+    if (change.kind === 'invalid') {
+      if (change.newer) {
+        // 新しい版のデータを、このタブの保存で上書きしないよう保存を止める。
+        saveBlocked = true;
+        showRecoveryBanner('', { raw: null, backupOk: false, backupKey: null, newer: true });
+        return;
+      }
+      showBanner('別のタブで、このページでは読めない形式のデータが保存されました。このタブの内容はそのまま残しています。');
+      return;
+    }
+
+    const keepId = state.currentWeekId;
+    if (drag) endDrag();
+    // 編集画面は開いたままにする（入力中の内容は下で新しい状態に重ねる）。ほかの画面は閉じる。
+    if (modal && !editor) modal.close('external');
+    if (!weekNameInput.hidden) {
+      weekNameInput.hidden = true;
+      weekNameBtn.hidden = false;
+    }
+    if (saveBlocked) {
+      // 別のタブで正しいデータが保存された＝読めなかった元データはもう無いので、保存を再開する。
+      saveBlocked = false;
+      hideBanner();
+    }
+    const next = change.state;
+    const merged = editor ? editor.mergeInto(next) : 'none';
+    state = next;
+    if (merged === 'gone') modal.close('external');   // 見ていただけの枠が別のタブで消された
+    if (editor) state.currentWeekId = editor.weekId;
+    else if (C.getWeek(state, keepId)) state.currentWeekId = keepId;
+    selectedId = editor ? editor.boxId : null;
+    if (merged === 'layered') persist();
+    render();
+    if (editor) editor.refresh();
+    if (!toastHasAction()) {
+      showToast(merged === 'gone' ? '開いていたタスクが、別のタブで削除されました' : '別のタブでの変更を読み込みました');
+    }
+  }
+
+  // ---- 開始 ----
+
+  // 保存データを読み終わるまでは、画面を操作できないようにする。
+  appEl.inert = true;
+  document.body.classList.add('loading');
+  render();
+  scroller.scrollTop = START_HOUR * HOUR_PX;
+
+  (async () => {
+    const loaded = await C.loadFromStores(idbStore, legacyStorage);
+    state = loaded.state;
+    saveBlocked = Boolean(loaded.recovery && (!loaded.recovery.backupOk || loaded.recovery.newer));
+    loading = false;
+    appEl.inert = false;
+    document.body.classList.remove('loading');
+    render();
+    if (loaded.recovery) showRecoveryBanner(loaded.warning, loaded.recovery);
+    else if (loaded.warning) showBanner(loaded.warning);
+    if (loaded.migrated) {
+      persist();
+      showToast('第1版のデータを引き継ぎました');
+    }
+    if (reloadAfterLoad) {
+      reloadAfterLoad = false;
+      reloadFromStore();
+    }
+    // 状態を正しく読めたときだけ、使われなくなった画像を消す（読めないときは、どの画像が使われているか分からない）。
+    if (!loaded.recovery && !loaded.warning) collectUnusedImages().catch(() => {});
+    // 容量不足のときにブラウザーがデータを自動で消す対象から外すよう求める（認められなくても動作は同じ）。
+    try {
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+    } catch { /* 使えない環境では何もしない */ }
+  })();
+
+  // ファイルをページに落としても、ブラウザーがそのファイルを開いてこのページから離れないようにする。
+  // メモの欄と経過記録の入力欄は、自分で受け取って画像を入れるので、ここでは何もしない。
+  const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  document.addEventListener('dragover', (e) => {
+    if (e.defaultPrevented || !hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'none';
+  });
+  document.addEventListener('drop', (e) => {
+    if (hasFiles(e)) e.preventDefault();
+  });
+
+  // タブが隠れる・閉じられるときは、まとめて保存するのを待たずに保存する。
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushPending();
+  });
+  window.addEventListener('pagehide', flushPending);
+})();
+</script>
+</body>
+</html>
