@@ -81,9 +81,10 @@
   #bannerClose { border: none; background: none; cursor: pointer; font-size: 16px; line-height: 1; }
   #bannerClose[hidden] { display: none; }
 
-  /* 予定表 */
-  .calendar { flex: 1; min-height: 0; background: var(--bg); }
-  body.loading .calendar, body.loading .week-name, body.loading .week-pos { visibility: hidden; }
+  /* 予定表と、右側の時刻未定の一覧 */
+  .workspace { flex: 1; min-height: 0; display: flex; }
+  .calendar { flex: 1; min-width: 0; min-height: 0; background: var(--bg); }
+  body.loading .calendar, body.loading .week-name, body.loading .week-pos, body.loading .side > * { visibility: hidden; }
   .scroller { height: 100%; overflow-y: auto; }
   .cal-head {
     position: sticky; top: 0; z-index: 5;
@@ -145,8 +146,8 @@
     display: grid; place-items: center; cursor: pointer;
   }
   .done-toggle svg { width: 10px; height: 10px; visibility: hidden; }
-  .box.done .done-toggle { background: var(--c); }
-  .box.done .done-toggle svg { visibility: visible; }
+  .box.done .done-toggle, .task.done .done-toggle { background: var(--c); }
+  .box.done .done-toggle svg, .task.done .done-toggle svg { visibility: visible; }
   .box.compact .done-toggle { width: 11px; height: 11px; top: 50%; transform: translateY(-50%); }
   .box.compact .done-toggle svg { width: 8px; height: 8px; }
   .resize-handle { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; cursor: ns-resize; }
@@ -158,6 +159,46 @@
     overflow: hidden;
   }
   .ghost .box-title { font-weight: 600; }
+
+  /* 時刻未定の一覧（全部の週で1つ） */
+  .side {
+    flex: 0 0 260px; width: 260px; min-height: 0; display: flex; flex-direction: column;
+    background: #FAFAFA; border-left: 1px solid var(--line);
+  }
+  .side[hidden] { display: none; }
+  .side-head { display: flex; align-items: baseline; gap: 2px; padding: 10px 12px 6px; font-weight: 600; }
+  .side-count { font-size: 12px; font-weight: 400; color: var(--text-sub); }
+  .task-input {
+    margin: 0 12px 8px; font: inherit; padding: 6px 8px; border: 1px solid #D1D1D1; border-radius: 4px; background: #fff;
+  }
+  .task-input:focus { outline: none; border-color: var(--accent); }
+  .task-list {
+    position: relative; flex: 1; min-height: 0; overflow-y: auto; user-select: none;
+    display: flex; flex-direction: column; gap: 6px; padding: 2px 12px 12px;
+  }
+  .task-empty { color: var(--text-sub); font-size: 12px; line-height: 1.6; padding: 8px 2px; }
+  .task {
+    position: relative; flex: 0 0 auto; border-radius: 4px; cursor: grab; touch-action: pan-y;
+    background: color-mix(in srgb, var(--c) 16%, white);
+    border-left: 4px solid var(--c);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 28%, white);
+    padding: 5px 26px 5px 8px; font-size: 12px; line-height: 1.4;
+  }
+  .task.selected { box-shadow: 0 0 0 2px var(--c), 0 2px 8px rgba(0, 0, 0, .2); }
+  .task.dragging { opacity: .35; }
+  .task .done-toggle { top: 6px; right: 6px; }
+  .task-title { font-weight: 600; overflow-wrap: anywhere; }
+  .task-title.untitled { color: var(--text-sub); font-weight: 400; }
+  .task-meta { display: flex; align-items: center; color: var(--text-sub); white-space: nowrap; }
+  .task.done { opacity: .55; }
+  .task.done .task-title { text-decoration: line-through; }
+  .drop-line {
+    position: absolute; left: 10px; right: 10px; height: 2px; margin-top: -1px;
+    background: var(--accent); border-radius: 1px; pointer-events: none;
+  }
+  .drop-line[hidden] { display: none; }
+  .side-clear { align-self: flex-start; margin: 0 12px 12px; }
+  .side-clear[hidden] { display: none; }
 
   /* 画面の上に開く画面（編集・一覧・確認） */
   .overlay {
@@ -182,6 +223,9 @@
     outline: 2px solid var(--accent); outline-offset: 1px;
   }
   .time-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .time-group, .dur-group { display: flex; align-items: center; gap: 8px; }
+  .time-group[hidden], .dur-group[hidden] { display: none; }
+  .dur-group { font-size: 12px; color: var(--text-sub); }
   .error-text { color: #C50F1F; font-size: 12px; min-height: 16px; margin: -6px 0 6px; }
   .swatches { display: flex; gap: 10px; }
   .swatch {
@@ -363,6 +407,7 @@
       <span class="hint">ドラッグで追加・ダブルクリックで編集・Deleteで削除</span>
     </div>
     <div class="actions">
+      <button class="btn" id="toggleSide" aria-pressed="true" aria-controls="side" title="時刻未定の一覧の表示・非表示">時刻未定（0）</button>
       <button class="btn" id="addWeek">＋ 週を追加</button>
       <button class="btn" id="openWeekList">週の一覧</button>
       <span class="sep"></span>
@@ -376,15 +421,23 @@
     <span class="banner-actions" id="bannerActions"></span>
     <button id="bannerClose" title="閉じる" aria-label="閉じる">×</button>
   </div>
-  <main class="calendar">
-    <div class="scroller" id="scroller">
-      <div class="cal-head" id="calHead"></div>
-      <div class="cal-body">
-        <div class="time-axis" id="timeAxis"></div>
-        <div class="days" id="days"></div>
+  <div class="workspace">
+    <main class="calendar">
+      <div class="scroller" id="scroller">
+        <div class="cal-head" id="calHead"></div>
+        <div class="cal-body">
+          <div class="time-axis" id="timeAxis"></div>
+          <div class="days" id="days"></div>
+        </div>
       </div>
-    </div>
-  </main>
+    </main>
+    <aside class="side" id="side" aria-label="時刻未定のタスク">
+      <div class="side-head"><span>時刻未定</span><span class="side-count" id="sideCount"></span></div>
+      <input class="task-input" id="taskInput" type="text" maxlength="200" placeholder="＋ タスクを追加（Enterで追加）" aria-label="時刻未定のタスクを追加">
+      <div class="task-list" id="taskList" role="list" aria-label="時刻未定のタスクの一覧"></div>
+      <button class="btn small side-clear" id="clearDone" hidden></button>
+    </aside>
+  </div>
 </div>
 <div class="toast" id="toast" role="status" hidden>
   <span id="toastText"></span>
@@ -560,15 +613,15 @@ globalThis.TBCore = (() => {
   }
 
   // 状態から参照されている画像の ID をすべて集める（書き出しと、使われなくなった画像の掃除に使う）。
+  // 時刻未定の一覧のタスクも対象にする（入れないと、一覧のタスクの画像が掃除で消える）。
   function collectImageIds(state) {
     const ids = new Set();
-    for (const w of state.weeks || []) {
-      for (const b of w.boxes || []) {
-        for (const m of String(b.memo || '').matchAll(/data-img="([^"]*)"/g)) {
-          if (isImageId(m[1])) ids.add(m[1]);
-        }
-        for (const e of b.log || []) for (const id of e.images || []) if (isImageId(id)) ids.add(id);
+    const items = [...(state.weeks || []).flatMap((w) => w.boxes || []), ...(state.unscheduled || [])];
+    for (const b of items) {
+      for (const m of String(b.memo || '').matchAll(/data-img="([^"]*)"/g)) {
+        if (isImageId(m[1])) ids.add(m[1]);
       }
+      for (const e of b.log || []) for (const id of e.images || []) if (isImageId(id)) ids.add(id);
     }
     return ids;
   }
@@ -686,15 +739,140 @@ globalThis.TBCore = (() => {
     return (n / (1024 * 1024)).toFixed(1) + 'MB';
   }
 
+  // ---- 時刻未定の一覧 ----
+
+  // どの週にも属さない、時刻をまだ決めていないタスク { id, title, memo, color, done, log, dur } の一覧。
+  // dur は予定表に入れるときの長さ（分）。予定表との間で移すときは、id・中身・経過記録をそのまま引き継ぐ。
+  const DEFAULT_DUR = 60;
+  const isDur = (v) => Number.isInteger(v) && v % SLOT === 0 && v >= SLOT && v <= DAY_MIN;
+
+  function listOf(state) {
+    if (!Array.isArray(state.unscheduled)) state.unscheduled = [];
+    return state.unscheduled;
+  }
+
+  function clampIndex(index, length) {
+    const n = Math.round(Number(index));
+    return Number.isFinite(n) ? Math.max(0, Math.min(n, length)) : 0;
+  }
+
+  function insertTask(state, task, index) {
+    const list = listOf(state);
+    list.splice(clampIndex(index, list.length), 0, task);
+    return task;
+  }
+
+  function addUnscheduled(state, init = {}, index = 0) {
+    return insertTask(state, {
+      id: newId(),
+      title: String(init.title ?? ''),
+      memo: String(init.memo ?? ''),
+      color: Object.hasOwn(COLORS, init.color) ? init.color : DEFAULT_COLOR,
+      done: Boolean(init.done),
+      log: [],
+      dur: isDur(init.dur) ? init.dur : DEFAULT_DUR,
+    }, index);
+  }
+
+  function findTaskIndex(state, id) {
+    return listOf(state).findIndex((t) => t.id === id);
+  }
+
+  function updateTask(state, id, patch) {
+    const task = listOf(state)[findTaskIndex(state, id)];
+    if (!task) return null;
+    if ('title' in patch) task.title = String(patch.title);
+    if ('memo' in patch) task.memo = String(patch.memo);
+    if ('color' in patch && Object.hasOwn(COLORS, patch.color)) task.color = patch.color;
+    if ('done' in patch) task.done = Boolean(patch.done);
+    if ('dur' in patch && isDur(patch.dur)) task.dur = patch.dur;
+    return task;
+  }
+
+  function removeTask(state, id) {
+    const index = findTaskIndex(state, id);
+    if (index < 0) return null;
+    const [item] = state.unscheduled.splice(index, 1);
+    return { item, index };
+  }
+
+  function restoreTask(state, removed) {
+    insertTask(state, removed.item, removed.index);
+  }
+
+  // 完了したタスクをまとめて外す。戻り値は index の小さい順（restoreTasks でその順に戻す）。
+  function removeDoneTasks(state) {
+    const removed = [];
+    listOf(state).forEach((item, index) => {
+      if (item.done) removed.push({ item, index });
+    });
+    state.unscheduled = state.unscheduled.filter((t) => !t.done);
+    return removed;
+  }
+
+  function restoreTasks(state, removedList) {
+    for (const r of [...removedList].sort((a, b) => a.index - b.index)) restoreTask(state, r);
+  }
+
+  // index は、移す前の一覧で数えた挿入位置（0〜length。画面の挿入線の位置と同じ数え方）。
+  function moveTask(state, id, index) {
+    const list = listOf(state);
+    const from = findTaskIndex(state, id);
+    if (from < 0) return false;
+    const to = clampIndex(index, list.length);
+    const [task] = list.splice(from, 1);
+    list.splice(to > from ? to - 1 : to, 0, task);
+    return true;
+  }
+
+  // 一覧から外して、週の予定表の枠にする。24:00を超える場合は、収まる位置までずらす。
+  function scheduleTask(state, id, week, day, start) {
+    const removed = removeTask(state, id);
+    if (!removed) return null;
+    const t = removed.item;
+    const dur = isDur(t.dur) ? t.dur : DEFAULT_DUR;
+    const s = Math.max(0, Math.min(Math.floor((Number(start) || 0) / SLOT) * SLOT, DAY_MIN - dur));
+    const box = {
+      id: t.id, day: clampDay(day), start: s, end: s + dur,
+      title: t.title, memo: t.memo, color: t.color, done: t.done, log: Array.isArray(t.log) ? t.log : [],
+    };
+    week.boxes.push(box);
+    return box;
+  }
+
+  // 週の予定表の枠を外して、枠の長さを dur にしたタスクとして一覧の index に入れる。
+  function unscheduleBox(state, week, id, index = 0) {
+    const removed = removeBox(week, id);
+    if (!removed) return null;
+    const b = removed.box;
+    const dur = b.end - b.start;
+    return insertTask(state, {
+      id: b.id, title: b.title, memo: b.memo, color: b.color, done: b.done,
+      log: Array.isArray(b.log) ? b.log : [], dur: isDur(dur) ? dur : DEFAULT_DUR,
+    }, index);
+  }
+
+  // id から、週の枠か一覧のタスクかを引く（id は週の枠と一覧を通して重複しない）。
+  function locate(state, id) {
+    for (const week of state.weeks || []) {
+      const index = week.boxes.findIndex((b) => b.id === id);
+      if (index >= 0) return { kind: 'week', week, index, item: week.boxes[index] };
+    }
+    const index = (state.unscheduled || []).findIndex((t) => t.id === id);
+    return index >= 0 ? { kind: 'list', index, item: state.unscheduled[index] } : null;
+  }
+
   // ---- 週 ----
 
-  const VERSION = 2;
+  // 版3で時刻未定の一覧（unscheduled）を加えた。版を上げたのは、版2のページが版3のデータを読んで
+  // 一覧を黙って捨てて保存しないようにするため（版2のページは「新しい版のデータ」として保存を止める）。
+  const VERSION = 3;
   const STATE_KEY = 'state';                 // IndexedDB の中で状態全体を置くキー
   const LEGACY_KEY = 'weekly-timebox.v1';    // 第1版が使っていた localStorage のキー
 
   function createInitialState() {
     const week = { id: newId(), name: '週1', boxes: [] };
-    return { version: VERSION, nextWeekNo: 2, currentWeekId: week.id, weeks: [week] };
+    return { version: VERSION, nextWeekNo: 2, currentWeekId: week.id, weeks: [week], unscheduled: [] };
   }
 
   function getWeek(state, id) {
@@ -771,15 +949,16 @@ globalThis.TBCore = (() => {
     return out;
   }
 
-  // 保存データや読み込んだファイルの中身を検査し、欠けた値を補った版2の State を返す。
-  // 版1（または版の記載なし）のメモは文字だけなので、改行を保った HTML に変える。
+  // 保存データや読み込んだファイルの中身を検査し、欠けた値を補った版3の State を返す。
+  // 版1（または版の記載なし）のメモは文字だけなので、改行を保った HTML に変える（版2以降のメモは HTML のまま）。
+  // 版1・版2のデータには時刻未定の一覧が無いので、空の一覧にする。
   function normalizeState(data) {
     const fail = (error) => ({ ok: false, error });
     if (!isObject(data)) return fail('データの形式が正しくありません。');
     if (Number.isInteger(data.version) && data.version > VERSION) {
       return { ok: false, newer: true, error: 'このページより新しい版のデータです。新しい版のHTMLで開いてください。' };
     }
-    const legacyFormat = data.version !== VERSION;
+    const legacyFormat = !(Number.isInteger(data.version) && data.version >= 2);
     if (!Array.isArray(data.weeks)) return fail('週のデータ（weeks）がありません。');
     if (data.weeks.length === 0) return fail('週が1つも含まれていません。');
 
@@ -831,10 +1010,32 @@ globalThis.TBCore = (() => {
       weeks.push({ id: uniqueId(w.id), name: w.name.trim(), boxes });
     }
 
+    const unscheduled = [];
+    if (data.unscheduled !== undefined) {
+      if (!Array.isArray(data.unscheduled)) return fail('時刻未定のタスク一覧（unscheduled）が正しくありません。');
+      for (let j = 0; j < data.unscheduled.length; j++) {
+        const t = data.unscheduled[j];
+        const label = `時刻未定の${j + 1}番目のタスク`;
+        if (!isObject(t)) return fail(`${label}の形式が正しくありません。`);
+        if (typeof t.title !== 'string') return fail(`${label}のタスク名がありません。`);
+        const log = normalizeLog(t.log ?? [], uniqueId);
+        if (!log) return fail(`${label}の経過記録が正しくありません。`);
+        unscheduled.push({
+          id: uniqueId(t.id),
+          title: t.title,
+          memo: typeof t.memo === 'string' ? t.memo : '',
+          color: Object.hasOwn(COLORS, t.color) ? t.color : DEFAULT_COLOR,
+          done: t.done === true,
+          log,
+          dur: isDur(t.dur) ? t.dur : DEFAULT_DUR,
+        });
+      }
+    }
+
     const givenNo = Number.isInteger(data.nextWeekNo) ? data.nextWeekNo : 0;
     const nextWeekNo = Math.max(givenNo, maxNameNo + 1, weeks.length + 1);
     const currentWeekId = weeks.some((w) => w.id === data.currentWeekId) ? data.currentWeekId : weeks[0].id;
-    return { ok: true, state: { version: VERSION, nextWeekNo, currentWeekId, weeks } };
+    return { ok: true, state: { version: VERSION, nextWeekNo, currentWeekId, weeks, unscheduled } };
   }
 
   function parseImport(text) {
@@ -938,11 +1139,13 @@ globalThis.TBCore = (() => {
   }
 
   return {
-    SLOT, DAY_MIN, DAYS, COLORS, DEFAULT_COLOR, VERSION, STATE_KEY, LEGACY_KEY,
+    SLOT, DAY_MIN, DAYS, COLORS, DEFAULT_COLOR, DEFAULT_DUR, VERSION, STATE_KEY, LEGACY_KEY,
     IMAGE_TYPES, isImageId, collectImageIds, normalizeImages,
     snap, clampRange, formatTime, formatDuration, newId,
     createBox, updateBox, moveBox, removeBox, restoreBox, dayTotals, layoutDay,
     addLog, updateLog, removeLog, restoreLog, formatLogTime,
+    addUnscheduled, updateTask, removeTask, restoreTask, removeDoneTasks, restoreTasks, moveTask,
+    scheduleTask, unscheduleBox, locate,
     plainToHtml, htmlToPlain, isMemoEmpty, isBoxEmpty, dataSize, formatBytes,
     createInitialState, getWeek, addWeek, renameWeek, countBoxes, deleteWeeks,
     serialize, parseImport, rawToText, loadFromStores, saveToStore, readExternalChange,
@@ -1565,6 +1768,11 @@ globalThis.TBRich = (() => {
   const scroller = $('scroller');
   const daysEl = $('days');
   const calHead = $('calHead');
+  const sideEl = $('side');
+  const taskList = $('taskList');
+  const taskInput = $('taskInput');
+  const clearDoneBtn = $('clearDone');
+  const toggleSideBtn = $('toggleSide');
   const totalEls = [];
   const dayCols = [];
 
@@ -1587,6 +1795,7 @@ globalThis.TBRich = (() => {
     const week = currentWeek();
     renderToolbar(week);
     renderDays(week);
+    renderSide();
   }
 
   function renderToolbar(week) {
@@ -1598,7 +1807,9 @@ globalThis.TBRich = (() => {
   }
 
   function renderDays(week) {
-    if (selectedId && !week.boxes.some((b) => b.id === selectedId)) selectedId = null;
+    if (selectedId && !week.boxes.some((b) => b.id === selectedId) && !state.unscheduled.some((t) => t.id === selectedId)) {
+      selectedId = null;
+    }
     const totals = C.dayTotals(week);
     for (let d = 0; d < 7; d++) {
       totalEls[d].textContent = C.formatDuration(totals[d]);
@@ -1618,33 +1829,15 @@ globalThis.TBRich = (() => {
     if (b.done) cls.push('done');
     if (b.id === selectedId) cls.push('selected');
     if (height < COMPACT_PX) cls.push('compact');
-    const toggle = el('button', {
-      class: 'done-toggle',
-      title: b.done ? '未完了に戻す' : '完了にする',
-      'aria-label': b.done ? '未完了に戻す' : '完了にする',
-      'aria-pressed': b.done ? 'true' : 'false',
-    });
-    toggle.innerHTML = CHECK_SVG;
-    const memoText = C.htmlToPlain(b.memo);
     const logCount = b.log ? b.log.length : 0;
     const timeEl = el('div', { class: 'box-time', text: timeText(b.start, b.end) });
-    if (logCount) {
-      const badge = el('span', { class: 'box-log', 'aria-label': `経過記録 ${logCount}件` });
-      badge.innerHTML = LOG_SVG;
-      badge.append(String(logCount));
-      timeEl.append(badge);
-    }
+    if (logCount) timeEl.append(logBadge(logCount));
     const div = el('div', {
       class: cls.join(' '),
       'data-id': b.id,
-      title: [
-        b.title || '（タスク名なし）',
-        timeText(b.start, b.end),
-        memoText.length > 200 ? memoText.slice(0, 200) + '…' : memoText,
-        logCount ? `経過記録 ${logCount}件` : '',
-      ].filter(Boolean).join('\n'),
+      title: tooltip(b, timeText(b.start, b.end)),
     }, [
-      toggle,
+      doneToggle(b.done),
       el('div', { class: 'box-title' + (b.title ? '' : ' untitled'), text: b.title || '（タスク名なし）' }),
       timeEl,
       el('div', { class: 'resize-handle' }),
@@ -1657,11 +1850,76 @@ globalThis.TBRich = (() => {
     return div;
   }
 
+  function doneToggle(done) {
+    const toggle = el('button', {
+      class: 'done-toggle',
+      title: done ? '未完了に戻す' : '完了にする',
+      'aria-label': done ? '未完了に戻す' : '完了にする',
+      'aria-pressed': done ? 'true' : 'false',
+    });
+    toggle.innerHTML = CHECK_SVG;
+    return toggle;
+  }
+
+  function logBadge(count) {
+    const badge = el('span', { class: 'box-log', 'aria-label': `経過記録 ${count}件` });
+    badge.innerHTML = LOG_SVG;
+    badge.append(String(count));
+    return badge;
+  }
+
+  // 枠と一覧のタスクのツールチップ：タスク名、時刻か長さ、メモの先頭200文字、経過記録の件数。
+  function tooltip(item, when) {
+    const memoText = C.htmlToPlain(item.memo);
+    const logCount = item.log ? item.log.length : 0;
+    return [
+      item.title || '（タスク名なし）',
+      when,
+      memoText.length > 200 ? memoText.slice(0, 200) + '…' : memoText,
+      logCount ? `経過記録 ${logCount}件` : '',
+    ].filter(Boolean).join('\n');
+  }
+
+  // ---- 時刻未定の一覧の描画 ----
+
+  const SIDE_EMPTY = '時刻をまだ決められないタスクをここに置けます。予定表の枠をここへドラッグしても移せます。';
+
+  function renderSide() {
+    const list = state.unscheduled || [];
+    toggleSideBtn.textContent = `時刻未定（${list.length}）`;
+    $('sideCount').textContent = `（${list.length}）`;
+    if (list.length) taskList.replaceChildren(...list.map(taskElement));
+    else taskList.replaceChildren(el('div', { class: 'task-empty', text: SIDE_EMPTY }));
+    const doneCount = list.filter((t) => t.done).length;
+    clearDoneBtn.hidden = doneCount === 0;
+    clearDoneBtn.textContent = `完了した ${doneCount} 件を削除`;
+  }
+
+  function taskElement(t) {
+    const cls = ['task'];
+    if (t.done) cls.push('done');
+    if (t.id === selectedId) cls.push('selected');
+    const dur = C.formatDuration(t.dur);
+    const meta = el('div', { class: 'task-meta' }, el('span', { text: dur }));
+    if (t.log && t.log.length) meta.append(logBadge(t.log.length));
+    const div = el('div', { class: cls.join(' '), 'data-id': t.id, role: 'listitem', title: tooltip(t, `長さ ${dur}`) }, [
+      doneToggle(t.done),
+      el('div', { class: 'task-title' + (t.title ? '' : ' untitled'), text: t.title || '（タスク名なし）' }),
+      meta,
+    ]);
+    div.style.setProperty('--c', C.COLORS[t.color]);
+    return div;
+  }
+
   // 全体を描き直さずに選択の表示だけを変える（ダブルクリックの判定を壊さないため）。
+  // 選択は、予定表の枠と一覧のタスクで1つを共有する。
   function setSelected(id) {
     selectedId = id;
-    for (const n of daysEl.querySelectorAll('.box.selected')) n.classList.remove('selected');
-    if (id) daysEl.querySelector(`.box[data-id="${CSS.escape(id)}"]`)?.classList.add('selected');
+    for (const n of document.querySelectorAll('.box.selected, .task.selected')) n.classList.remove('selected');
+    if (id) {
+      const sel = CSS.escape(id);
+      document.querySelector(`.box[data-id="${sel}"], .task[data-id="${sel}"]`)?.classList.add('selected');
+    }
   }
 
   // ---- ドラッグ（新規作成・移動・長さの変更） ----
@@ -1718,6 +1976,29 @@ globalThis.TBRich = (() => {
       drag = { type: 'create', anchor: s, day: p.day, start: s, end: s + C.SLOT };
       setSelected(null);
     }
+    startDrag(e);
+  });
+
+  // 一覧のタスクを押したら、ドラッグ（type: 'task'）を始める。動かさずに離したらクリックとして扱う。
+  taskList.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || modal || drag) return;
+    if (e.target.closest('.done-toggle')) return;
+    // 入力欄のフォーカスを外す（外さないと、Delete が入力欄の文字の削除になる）。
+    const active = document.activeElement;
+    if (active && active !== document.body) active.blur();
+    const card = e.target.closest('.task');
+    const loc = card && C.locate(state, card.dataset.id);
+    if (!loc || loc.kind !== 'list') {
+      setSelected(null);
+      return;
+    }
+    const t = loc.item;
+    drag = { type: 'task', id: t.id, boxEl: card, color: t.color, title: t.title || '（タスク名なし）', dur: t.dur };
+    setSelected(t.id);
+    startDrag(e);
+  });
+
+  function startDrag(e) {
     Object.assign(drag, {
       pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, moved: false, lastEvent: e, raf: 0,
     });
@@ -1725,7 +2006,46 @@ globalThis.TBRich = (() => {
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerCancel);
-  });
+  }
+
+  // ポインターが予定表の上（'days'）、一覧の上（'list'）、どちらでもない（null）のどれにあるか。
+  // 一覧は、見出し・入力欄・ボタンを含む右側のパネル全体を一覧の上とする
+  // （利用者には一覧の一部に見えるので、そこで離した枠を予定表の近い位置に移さないため）。
+  // 予定表は、スクロールして見えている範囲だけを予定表の上とする（曜日の見出しの行は含めない）。
+  function dropTarget(e) {
+    const inside = (r) => e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
+    if (!sideEl.hidden && inside(sideEl.getBoundingClientRect())) return 'list';
+    const sr = scroller.getBoundingClientRect();
+    const dr = daysEl.getBoundingClientRect();
+    const top = sr.top + calHead.offsetHeight;
+    if (e.clientX >= dr.left && e.clientX < dr.right && e.clientY >= top && e.clientY < sr.bottom) return 'days';
+    return null;
+  }
+
+  // 一覧に落とす位置。移す前の一覧で数えた挿入位置（縦の中心がポインターより上にあるタスクの数）。
+  function listIndexAt(e) {
+    let index = 0;
+    for (const card of taskList.querySelectorAll('.task')) {
+      const r = card.getBoundingClientRect();
+      if (e.clientY > r.top + r.height / 2) index += 1;
+      else break;
+    }
+    return index;
+  }
+
+  const dropLine = el('div', { class: 'drop-line', hidden: true });
+  function showDropLine(index) {
+    const cards = taskList.querySelectorAll('.task');
+    let top = 4;
+    if (index < cards.length) top = cards[index].offsetTop - 3;
+    else if (cards.length) top = cards[cards.length - 1].offsetTop + cards[cards.length - 1].offsetHeight + 3;
+    if (dropLine.parentNode !== taskList) taskList.append(dropLine);
+    dropLine.style.top = top + 'px';
+    dropLine.hidden = false;
+  }
+  function hideDropLine() {
+    dropLine.hidden = true;
+  }
 
   // ほかの指やペンの操作（違う pointerId）は、このドラッグとは関係ないので無視する。
   const isDragPointer = (e) => Boolean(drag) && e.pointerId === drag.pointerId;
@@ -1767,7 +2087,28 @@ globalThis.TBRich = (() => {
         drag.end = drag.anchor + S;
       }
       showGhost(drag.day, drag.start, drag.end, C.DEFAULT_COLOR, '新しいタスク');
-    } else if (drag.type === 'move') {
+    } else if (drag.type === 'move' || drag.type === 'task') {
+      // 一覧の上では、予定表の影の代わりに挿入線を出す。
+      drag.target = dropTarget(e);
+      if (drag.target === 'list') {
+        ghost.hidden = true;
+        drag.index = listIndexAt(e);
+        showDropLine(drag.index);
+        return;
+      }
+      hideDropLine();
+      if (drag.type === 'task') {
+        // 一覧から来たタスクは、影の上端をポインターの位置（15分単位に切り捨て）に置く。
+        if (drag.target !== 'days') {
+          ghost.hidden = true;
+          return;
+        }
+        const s = Math.max(0, Math.min(C.DAY_MIN - drag.dur, Math.floor(p.min / S) * S));
+        drag.newDay = p.day;
+        drag.newStart = s;
+        showGhost(p.day, s, s + drag.dur, drag.color, drag.title);
+        return;
+      }
       const dur = drag.end - drag.start;
       const s = Math.max(0, Math.min(C.DAY_MIN - dur, C.snap(p.min - drag.offset)));
       drag.newDay = p.day;
@@ -1779,19 +2120,27 @@ globalThis.TBRich = (() => {
     }
   }
 
-  // 予定表の上端・下端の近くまでドラッグしたら、その方向へスクロールする。
+  // 予定表（または一覧）の上端・下端の近くまでドラッグしたら、その方向へスクロールする。
+  // 予定表は、ポインターの横位置が予定表の範囲にあるときだけスクロールする（一覧の上では動かさない）。
   function autoScroll() {
     if (!drag || !drag.moved) return;
     const e = drag.lastEvent;
+    const edgeScroll = (box, top, bottom, step) => {
+      const r = box.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX >= r.right) return;
+      let dy = 0;
+      if (e.clientY < top + 24) dy = -step;
+      else if (e.clientY > bottom - 24) dy = step;
+      if (!dy) return;
+      const before = box.scrollTop;
+      box.scrollTop += dy;
+      if (box.scrollTop !== before) updateDrag(e);
+    };
     const r = scroller.getBoundingClientRect();
-    const top = r.top + calHead.offsetHeight;
-    let dy = 0;
-    if (e.clientY < top + 24) dy = -12;
-    else if (e.clientY > r.bottom - 24) dy = 12;
-    if (dy) {
-      const before = scroller.scrollTop;
-      scroller.scrollTop += dy;
-      if (scroller.scrollTop !== before) updateDrag(e);
+    edgeScroll(scroller, r.top + calHead.offsetHeight, r.bottom, 12);
+    if (!sideEl.hidden && (drag.type === 'move' || drag.type === 'task')) {
+      const lr = taskList.getBoundingClientRect();
+      edgeScroll(taskList, lr.top, lr.bottom, 8);
     }
     drag.raf = requestAnimationFrame(autoScroll);
   }
@@ -1805,13 +2154,34 @@ globalThis.TBRich = (() => {
       drag.boxEl?.classList.remove('dragging');
     }
     ghost.hidden = true;
+    hideDropLine();
     drag = null;
   }
 
   function onPointerUp(e) {
     if (!isDragPointer(e)) return;
+    if (drag.moved) updateDrag(e);   // 離した位置で、落とす先を決め直す
     const d = drag;
     endDrag();
+    if (d.type === 'task') {
+      if (!d.moved) {
+        handleBoxClick(d.id);
+        return;
+      }
+      // 予定表でも一覧でもない場所で離したら、何も変えない。
+      if (d.target === 'days') C.scheduleTask(state, d.id, currentWeek(), d.newDay, d.newStart);
+      else if (d.target === 'list') C.moveTask(state, d.id, d.index);
+      else return;
+      selectedId = d.id;
+      commit();
+      return;
+    }
+    if (d.type === 'move' && d.moved && d.target === 'list') {
+      C.unscheduleBox(state, currentWeek(), d.id, d.index);
+      selectedId = d.id;
+      commit();
+      return;
+    }
     if (d.type === 'create') {
       const r = d.moved ? { start: d.start, end: d.end } : C.clampRange(d.anchor, d.anchor + 30);
       openEditor({ mode: 'new', day: d.day, start: r.start, end: r.end });
@@ -1862,6 +2232,24 @@ globalThis.TBRich = (() => {
       const w = C.getWeek(state, weekId);
       if (!w || w.boxes.some((b) => b.id === removed.box.id)) return;
       C.restoreBox(w, removed);
+      commit();
+    });
+  }
+
+  // 予定表の枠か一覧のタスクかを問わず削除し、「元に戻す」で戻せるようにする。
+  function deleteItem(id) {
+    const loc = C.locate(state, id);
+    if (!loc) return;
+    if (loc.kind === 'week') {
+      deleteBox(id, loc.week.id);
+      return;
+    }
+    const removed = C.removeTask(state, id);
+    selectedId = null;
+    commit();
+    showToast(`「${removed.item.title || 'タスク名なし'}」を削除しました`, '元に戻す', () => {
+      if (C.locate(state, removed.item.id)) return;
+      C.restoreTask(state, removed);
       commit();
     });
   }
@@ -2024,21 +2412,31 @@ globalThis.TBRich = (() => {
   }
 
   // 編集画面を開く。新規は開いた時点で枠を作り、閉じたときに中身が空なら消す。
-  // 編集画面は枠の id と週の id だけを持ち、値は毎回 state から引く。
+  // 予定表の枠と、時刻未定の一覧のタスクの両方を開ける。
+  // 編集画面は id と週の id だけを持ち、値は毎回 state から引く（id で、週の枠か一覧のタスクかを引く）。
   function openEditor(opts) {
     const week = currentWeek();
-    let weekId = week.id;   // 別のタブで週ごと消されたときだけ、戻し入れた先の週に変わる
+    // 表示中の週。別のタブで週ごと消されたとき、または一覧から予定表へ移したときに変わる。
+    let weekId = week.id;
     const isNew = opts.mode === 'new';
     let boxId;
     if (isNew) {
       boxId = C.createBox(week, { day: opts.day, start: opts.start, end: opts.end }).id;
-    } else if (week.boxes.some((b) => b.id === opts.id)) {
-      boxId = opts.id;
     } else {
-      return;
+      const found = C.locate(state, opts.id);
+      if (!found || (found.kind === 'week' && found.week !== week)) return;
+      boxId = opts.id;
     }
-    const getWeek = () => C.getWeek(state, weekId);
-    const getBox = () => getWeek()?.boxes.find((b) => b.id === boxId) || null;
+    const where = () => C.locate(state, boxId);
+    const getBox = () => where()?.item || null;
+    // 週の枠なら updateBox、一覧のタスクなら updateTask で変える（それぞれ、自分に無い項目は無視する）。
+    const applyPatch = (patch) => {
+      const loc = where();
+      if (!loc) return false;
+      if (loc.kind === 'week') C.updateBox(loc.week, boxId, patch);
+      else C.updateTask(state, boxId, patch);
+      return true;
+    };
     const v = getBox();
     selectedId = boxId;
     render();
@@ -2049,10 +2447,19 @@ globalThis.TBRich = (() => {
       type: 'text', id: 'edTitle', class: 'ed-title', value: v.title, placeholder: 'タスク名',
       maxLength: 200, 'aria-label': 'タスク名',
     });
-    const daySel = el('select', { id: 'edDay', 'aria-label': '曜日' },
-      C.DAYS.map((d, i) => el('option', { value: String(i), text: d + '曜日', selected: i === v.day })));
-    const startSel = el('select', { id: 'edStart', 'aria-label': '開始' }, timeOptions(0, C.DAY_MIN - C.SLOT, v.start));
-    const endSel = el('select', { id: 'edEnd', 'aria-label': '終了' }, timeOptions(C.SLOT, C.DAY_MIN, v.end));
+    // 曜日の先頭の「時刻未定」を選ぶと一覧へ、一覧のタスクで曜日を選ぶと表示中の週の予定表へ移す。
+    const daySel = el('select', { id: 'edDay', 'aria-label': '曜日' }, [
+      el('option', { value: '', text: '時刻未定' }),
+      ...C.DAYS.map((d, i) => el('option', { value: String(i), text: d + '曜日' })),
+    ]);
+    const startSel = el('select', { id: 'edStart', 'aria-label': '開始' }, timeOptions(0, C.DAY_MIN - C.SLOT, null));
+    const endSel = el('select', { id: 'edEnd', 'aria-label': '終了' }, timeOptions(C.SLOT, C.DAY_MIN, null));
+    const timeGroup = el('span', { class: 'time-group' }, [startSel, el('span', { text: '〜' }), endSel]);
+    const durSel = el('select', { id: 'edDur', 'aria-label': '予定する長さ' },
+      Array.from({ length: C.DAY_MIN / C.SLOT }, (_, i) => (i + 1) * C.SLOT)
+        .map((m) => el('option', { value: String(m), text: C.formatDuration(m) })));
+    const durGroup = el('label', { class: 'dur-group' }, ['予定する長さ', durSel]);
+    const caption = el('h2', { id: 'edHeading', class: 'ed-caption' });
     const timeError = el('span', { class: 'error-text', role: 'alert' });
     const swatches = Object.entries(C.COLORS).map(([key, hex]) => el('input', {
       type: 'radio', name: 'edColor', value: key, class: 'swatch', checked: key === v.color,
@@ -2086,15 +2493,14 @@ globalThis.TBRich = (() => {
       clearTimeout(timer);
       timer = 0;
       if (!titleDirty && !memoDirty) return false;
-      const w = getWeek();
-      if (!w || !getBox()) return false;
+      if (!getBox()) return false;
       const patch = {};
       if (titleDirty) patch.title = titleInput.value.trim();
       if (memoDirty) patch.memo = memoValue();
       titleDirty = false;
       memoDirty = false;
       for (const k of Object.keys(patch)) touched.add(k);
-      C.updateBox(w, boxId, patch);
+      applyPatch(patch);
       return true;
     };
     const flush = () => {
@@ -2110,18 +2516,59 @@ globalThis.TBRich = (() => {
       schedule();
     };
     const applyNow = (patch) => {
-      const w = getWeek();
-      if (!w || !getBox()) return;
+      if (!getBox()) return;
       for (const k of Object.keys(patch)) touched.add(k);
-      C.updateBox(w, boxId, patch);
+      applyPatch(patch);
       commit();
+    };
+    // 置き場所（予定表か一覧か）に合わせて、見出し・曜日・時刻か長さの欄を state の値で表示する。
+    const syncPlace = () => {
+      const loc = where();
+      if (!loc) return;
+      const inList = loc.kind === 'list';
+      caption.textContent = inList ? '時刻未定のタスク' : isNew ? '新しいタスク' : 'タスクの編集';
+      timeGroup.hidden = inList;
+      durGroup.hidden = !inList;
+      timeError.textContent = '';
+      if (inList) {
+        daySel.value = '';
+        durSel.value = String(loc.item.dur);
+      } else {
+        daySel.value = String(loc.item.day);
+        startSel.value = String(loc.item.start);
+        endSel.value = String(loc.item.end);
+      }
     };
     titleInput.addEventListener('input', () => {
       titleDirty = true;
       schedule();
     });
     doneCheck.addEventListener('change', () => applyNow({ done: doneCheck.checked }));
-    daySel.addEventListener('change', () => applyNow({ day: Number(daySel.value) }));
+    daySel.addEventListener('change', () => {
+      const loc = where();
+      if (!loc) return;
+      if (daySel.value !== '' && loc.kind === 'week') {
+        applyNow({ day: Number(daySel.value) });
+        return;
+      }
+      if (daySel.value === '' && loc.kind === 'week') {
+        // 予定表の枠を一覧の先頭へ。長さは枠の長さを引き継ぐ。
+        C.unscheduleBox(state, loc.week, boxId, 0);
+        touched.add('place').add('dur');
+      } else if (daySel.value !== '' && loc.kind === 'list') {
+        // 一覧のタスクを、表示中の週の 9:00 から予定する長さの枠にする。
+        const w = currentWeek();
+        weekId = w.id;
+        C.scheduleTask(state, boxId, w, Number(daySel.value), 540);
+        touched.add('place').add('day').add('start').add('end');
+      } else {
+        return;
+      }
+      selectedId = boxId;
+      commit();
+      syncPlace();
+    });
+    durSel.addEventListener('change', () => applyNow({ dur: Number(durSel.value) }));
     const onTimeChange = () => {
       const start = Number(startSel.value);
       const end = Number(endSel.value);
@@ -2597,9 +3044,15 @@ globalThis.TBRich = (() => {
       renderLog();
       showToast('経過記録を削除しました', '元に戻す', () => {
         // 記録を消して空になった新規の枠は、閉じたときに枠ごと消えている。その場合は枠から戻す。
-        if (!getBox() && removedOnClose && getWeek()) {
-          C.restoreBox(getWeek(), removedOnClose);
+        if (!getBox() && removedOnClose) {
+          const r = removedOnClose;
           removedOnClose = null;
+          if (r.kind === 'list') {
+            C.restoreTask(state, r.removed);
+          } else {
+            const w = C.getWeek(state, r.weekId);
+            if (w) C.restoreBox(w, r.removed);
+          }
         }
         const b = getBox();
         if (!b || b.log.some((x) => x.id === removed.entry.id)) return;
@@ -2646,9 +3099,12 @@ globalThis.TBRich = (() => {
       if (logInput.value.trim() || attachments.length) logDrafts.set(boxId, { text: logInput.value, images: attachments });
       else logDrafts.delete(boxId);
       if (reason === 'external' || reason === 'delete') return;
-      const box = getBox();
-      if (isNew && box && C.isBoxEmpty(box)) {
-        removedOnClose = C.removeBox(getWeek(), boxId);
+      // 空のまま閉じた新規のタスクは、予定表と一覧のどちらにあっても消す。
+      const loc = where();
+      if (isNew && loc && C.isBoxEmpty(loc.item)) {
+        removedOnClose = loc.kind === 'week'
+          ? { kind: 'week', weekId: loc.week.id, removed: C.removeBox(loc.week, boxId) }
+          : { kind: 'list', removed: C.removeTask(state, boxId) };
         selectedId = null;
         commit();
       }
@@ -2683,7 +3139,7 @@ globalThis.TBRich = (() => {
 
     const dialog = el('div', { class: 'dialog editor', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'edHeading' }, [
       el('div', { class: 'ed-head' }, [
-        el('h2', { id: 'edHeading', class: 'ed-caption', text: isNew ? '新しいタスク' : 'タスクの編集' }),
+        caption,
         el('div', { class: 'ed-title-row' }, [
           el('label', { class: 'ed-done' }, [doneCheck, '完了']),
           titleInput,
@@ -2691,7 +3147,7 @@ globalThis.TBRich = (() => {
         ]),
       ]),
       el('div', { class: 'ed-meta' }, [
-        el('div', { class: 'time-row' }, [daySel, startSel, el('span', { text: '〜' }), endSel]),
+        el('div', { class: 'time-row' }, [daySel, timeGroup, durGroup]),
         el('div', { class: 'swatches', role: 'radiogroup', 'aria-label': '色' }, swatches),
         timeError,
       ]),
@@ -2714,7 +3170,7 @@ globalThis.TBRich = (() => {
     xBtn.addEventListener('click', () => handle.close());
     deleteBtn.addEventListener('click', () => {
       handle.close('delete');
-      deleteBox(boxId, weekId);
+      deleteItem(boxId);
     });
     titleInput.addEventListener('keydown', (e) => {
       // タスク名で Enter を押したら閉じる（名前だけ入れてすぐ登録できるように）
@@ -2731,40 +3187,58 @@ globalThis.TBRich = (() => {
     });
 
     // ---- 別のタブの変更を受けたとき ----
-    // 読み込み直した状態 next の同じ枠に、この編集画面で変えた項目だけを手元の値で重ねる。
-    // 別のタブで枠や週が消されていたら、手元の枠を元の週（週も無ければ表示中の週）に戻し入れる。
-    // 戻り値：'layered'（値を重ねた・戻し入れた。保存し直す）、'none'（何も変えない）、
-    // 'gone'（何も変えていない枠が別のタブで消された。編集画面を閉じる）。
+    // 読み込み直した状態 next の同じタスクに、この編集画面で変えた項目だけを手元の値で重ねる。
+    // この編集画面で予定表と一覧の間を移していたら（touched に 'place'）、next でも手元と同じ側に移す。
+    // 別のタブでタスクや週が消されていたら、手元のタスクを元の側（週が無ければ表示中の週）に戻し入れる。
+    // 戻り値：'layered'（値を重ねた・移した・戻し入れた。保存し直す）、'none'（何も変えない）、
+    // 'gone'（何も変えていないタスクが別のタブで消された。編集画面を閉じる）。
     // 重ねた値が読み込んだ値と同じなら保存し直さない（2つのタブが互いの保存に反応し続けないため）。
+    const COMMON_KEYS = ['title', 'memo', 'color', 'done', 'log'];
+    const PLACE_KEYS = { week: ['day', 'start', 'end'], list: ['dur'] };
+    const insertLike = (next, item, local) => {
+      if (local.kind === 'list') {
+        next.unscheduled.unshift(item);
+        return;
+      }
+      const w = C.getWeek(next, local.week.id) || C.getWeek(next, next.currentWeekId) || next.weeks[0];
+      weekId = w.id;
+      w.boxes.push(item);
+    };
     const mergeInto = (next) => {
       applyPending();
-      const local = getBox();
+      const local = where();
       if (!local) return 'none';
-      let w = C.getWeek(next, weekId);
-      const target = w && w.boxes.find((b) => b.id === boxId);
-      if (target) {
+      const found = C.locate(next, boxId);
+      if (found && (found.kind === local.kind || !touched.has('place'))) {
+        // 同じ側にある（または、移したのが別のタブだけ）：その側の項目のうち、変えた項目だけを重ねる。
         let changed = false;
-        for (const k of touched) {
-          if (JSON.stringify(target[k]) === JSON.stringify(local[k])) continue;
-          target[k] = structuredClone(local[k]);
+        for (const k of [...COMMON_KEYS, ...PLACE_KEYS[found.kind]]) {
+          if (!touched.has(k) || JSON.stringify(found.item[k]) === JSON.stringify(local.item[k])) continue;
+          found.item[k] = structuredClone(local.item[k]);
           changed = true;
         }
         return changed ? 'layered' : 'none';
       }
-      // 見ていただけの既存の枠は、別のタブで消したとおりにする。
-      if (!isNew && touched.size === 0) return 'gone';
-      if (!w) {
-        w = C.getWeek(next, next.currentWeekId) || next.weeks[0];
-        weekId = w.id;
+      if (found) {
+        // この編集画面で移した：next の元の側から外し、変えていない項目は next の値を使って手元と同じ側に入れる。
+        if (found.kind === 'week') found.week.boxes.splice(found.index, 1);
+        else next.unscheduled.splice(found.index, 1);
+        const item = structuredClone(local.item);
+        for (const k of COMMON_KEYS) if (!touched.has(k)) item[k] = structuredClone(found.item[k]);
+        insertLike(next, item, local);
+        return 'layered';
       }
-      w.boxes.push(structuredClone(local));
+      // 見ていただけの既存のタスクは、別のタブで消したとおりにする。
+      if (!isNew && touched.size === 0) return 'gone';
+      insertLike(next, structuredClone(local.item), local);
       return 'layered';
     };
     // 入れ替わった state に合わせて、この編集画面で変えていない項目の表示を更新する。
     let shownMemo = v.memo;
     const refresh = () => {
-      const box = getBox();
-      if (!box) return;
+      const loc = where();
+      if (!loc) return;
+      const box = loc.item;
       if (!touched.has('title') && !titleDirty && titleInput.value !== box.title) titleInput.value = box.title;
       if (!touched.has('memo') && !memoDirty && box.memo !== shownMemo) {
         memoEl.innerHTML = R.sanitize(box.memo);
@@ -2772,10 +3246,16 @@ globalThis.TBRich = (() => {
         shownMemo = box.memo;
       }
       if (!touched.has('done')) doneCheck.checked = box.done;
-      if (!touched.has('day')) daySel.value = String(box.day);
-      if (!touched.has('start') && !touched.has('end')) {
-        startSel.value = String(box.start);
-        endSel.value = String(box.end);
+      if ((loc.kind === 'list') !== timeGroup.hidden) {
+        syncPlace();   // 別のタブで予定表と一覧の間を移された
+      } else if (loc.kind === 'list') {
+        if (!touched.has('dur')) durSel.value = String(box.dur);
+      } else {
+        if (!touched.has('day')) daySel.value = String(box.day);
+        if (!touched.has('start') && !touched.has('end')) {
+          startSel.value = String(box.start);
+          endSel.value = String(box.end);
+        }
       }
       if (!touched.has('color')) for (const sw of swatches) sw.checked = sw.value === box.color;
       if (editingLogId === null) renderLog();
@@ -2790,6 +3270,7 @@ globalThis.TBRich = (() => {
     };
     pendingFlush = flush;
     onSaveStatus = setStatus;
+    syncPlace();
     renderLog();
     autoGrow(logInput);
     logList.scrollTop = logList.scrollHeight;
@@ -2828,7 +3309,7 @@ globalThis.TBRich = (() => {
     if (!selectedId) return;
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
-      deleteBox(selectedId);
+      deleteItem(selectedId);
     } else if (e.key === 'Enter') {
       e.preventDefault();
       openEditor({ mode: 'edit', id: selectedId });
@@ -2883,6 +3364,72 @@ globalThis.TBRich = (() => {
     }
   });
   weekNameInput.addEventListener('blur', () => finishRename(true));
+
+  // ---- 時刻未定の一覧の操作 ----
+
+  // 一覧の表示・非表示は見た目の好みなので、保存データには入れず localStorage に覚える。
+  const SIDE_HIDDEN_KEY = 'weekly-timebox.ui.sideHidden';
+  function setSideHidden(hidden, save) {
+    sideEl.hidden = hidden;
+    // 隠したタスクを選んだままにすると、見えないタスクを Delete で消したり Enter で開いたりできてしまう。
+    if (hidden && selectedId && C.locate(state, selectedId)?.kind === 'list') setSelected(null);
+    toggleSideBtn.setAttribute('aria-pressed', hidden ? 'false' : 'true');
+    if (!save) return;
+    try {
+      if (hidden) localStorage.setItem(SIDE_HIDDEN_KEY, '1');
+      else localStorage.removeItem(SIDE_HIDDEN_KEY);
+    } catch { /* 覚えられなくても、表示の切り替えはできる */ }
+  }
+  setSideHidden((() => {
+    try {
+      return localStorage.getItem(SIDE_HIDDEN_KEY) === '1';
+    } catch {
+      return false;
+    }
+  })(), false);
+  toggleSideBtn.addEventListener('click', () => setSideHidden(!sideEl.hidden, true));
+
+  // タスク名を書いて Enter で一覧の先頭に足す。続けて足せるよう、入力欄にフォーカスを残す。
+  taskInput.addEventListener('keydown', (e) => {
+    if (isImeKey(e)) return;   // 変換中の Enter・Esc は文字の確定・取り消しに使う
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const title = taskInput.value.trim();
+      if (!title) return;
+      C.addUnscheduled(state, { title });
+      taskInput.value = '';
+      commit();
+      taskList.scrollTop = 0;   // 先頭に入れたタスクが見えるようにする（下までスクロールしていても）
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      taskInput.value = '';
+      taskInput.blur();
+    }
+  });
+
+  clearDoneBtn.addEventListener('click', () => {
+    const removed = C.removeDoneTasks(state);
+    if (!removed.length) return;
+    if (removed.some((r) => r.item.id === selectedId)) selectedId = null;
+    commit();
+    showToast(`完了した${removed.length}件を削除しました`, '元に戻す', () => {
+      C.restoreTasks(state, removed.filter((r) => !C.locate(state, r.item.id)));
+      commit();
+    });
+  });
+
+  // 完了の丸は、編集画面を開かずに切り替える。
+  taskList.addEventListener('click', (e) => {
+    const toggle = e.target.closest('.done-toggle');
+    if (toggle) {
+      const id = toggle.closest('.task').dataset.id;
+      const loc = C.locate(state, id);
+      if (!loc || loc.kind !== 'list') return;
+      C.updateTask(state, id, { done: !loc.item.done });
+      selectedId = id;
+      commit();
+    }
+  });
 
   // ---- 確認とお知らせの画面 ----
 
@@ -3074,11 +3621,12 @@ globalThis.TBRich = (() => {
     }
     // ファイルの中のメモは誰が書いたか分からないので、許可した書式だけに安全化してから使う。
     for (const w of r.state.weeks) for (const b of w.boxes) b.memo = R.sanitize(b.memo);
-    const allIds = (s) => s.weeks.map((w) => w.id);
+    for (const t of r.state.unscheduled) t.memo = R.sanitize(t.memo);
+    // 時刻未定の一覧も置き換わることが分かるように、件数に含める。
+    const counts = (s) => `${s.weeks.length}週・${C.countBoxes(s, s.weeks.map((w) => w.id))}件・時刻未定${s.unscheduled.length}件`;
     confirmDialog({
       title: 'データの読み込み',
-      message: `現在のデータ（${state.weeks.length}週・${C.countBoxes(state, allIds(state))}件）を、`
-        + `読み込むデータ（${r.state.weeks.length}週・${C.countBoxes(r.state, allIds(r.state))}件）で置き換えます。`,
+      message: `現在のデータ（${counts(state)}）を、読み込むデータ（${counts(r.state)}）で置き換えます。`,
       note: '現在のデータを残したい場合は、先に「書き出し」をしてください。',
       okLabel: '置き換える',
       onOk: async () => {
