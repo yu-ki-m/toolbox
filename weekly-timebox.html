@@ -198,6 +198,18 @@
   }
   .drop-line[hidden] { display: none; }
   .side-clear { align-self: flex-start; margin: 0 12px 12px; }
+  /* 一覧（上）とメモ欄（下）。一覧を隠したときは、メモ欄がパネル全体を使う。 */
+  .side-list { flex: 1 1 60%; min-height: 0; display: flex; flex-direction: column; }
+  .side-list[hidden] { display: none; }
+  .side-note { flex: 1 1 40%; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+  .side-list[hidden] + .side-note { border-top: none; }
+  .side-note-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px 4px; font-weight: 600; }
+  .memo.note-view { flex: 1; border: none; border-radius: 0; padding: 2px 12px 12px; font-size: 13px; cursor: auto; }
+  .note-empty { color: var(--text-sub); font-size: 12px; line-height: 1.6; padding: 4px 2px; }
+  .dialog.editor.note-editor { width: min(860px, 100vw - 48px); grid-template-rows: auto minmax(0, 1fr) auto; }   /* 編集画面の行の割り当てを上書きする */
+  .note-editor .ed-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px 8px; }
+  .note-editor .ed-head h2 { margin: 0; }
+  .note-editor .memo-pane { border-right: none; border-top: 1px solid var(--line); padding: 10px 20px 12px; }
   .side-clear[hidden] { display: none; }
 
   /* 画面の上に開く画面（編集・一覧・確認） */
@@ -407,7 +419,7 @@
       <span class="hint">ドラッグで追加・ダブルクリックで編集・Deleteで削除</span>
     </div>
     <div class="actions">
-      <button class="btn" id="toggleSide" aria-pressed="true" aria-controls="side" title="時刻未定の一覧の表示・非表示">時刻未定（0）</button>
+      <button class="btn" id="toggleSide" aria-pressed="true" aria-controls="sideList" title="時刻未定の一覧の表示・非表示">時刻未定（0）</button>
       <button class="btn" id="addWeek">＋ 週を追加</button>
       <button class="btn" id="openWeekList">週の一覧</button>
       <span class="sep"></span>
@@ -431,11 +443,17 @@
         </div>
       </div>
     </main>
-    <aside class="side" id="side" aria-label="時刻未定のタスク">
-      <div class="side-head"><span>時刻未定</span><span class="side-count" id="sideCount"></span></div>
-      <input class="task-input" id="taskInput" type="text" maxlength="200" placeholder="＋ タスクを追加（Enterで追加）" aria-label="時刻未定のタスクを追加">
-      <div class="task-list" id="taskList" role="list" aria-label="時刻未定のタスクの一覧"></div>
-      <button class="btn small side-clear" id="clearDone" hidden></button>
+    <aside class="side" id="side" aria-label="時刻未定のタスクとメモ">
+      <div class="side-list" id="sideList">
+        <div class="side-head"><span>時刻未定</span><span class="side-count" id="sideCount"></span></div>
+        <input class="task-input" id="taskInput" type="text" maxlength="200" placeholder="＋ タスクを追加（Enterで追加）" aria-label="時刻未定のタスクを追加">
+        <div class="task-list" id="taskList" role="list" aria-label="時刻未定のタスクの一覧"></div>
+        <button class="btn small side-clear" id="clearDone" hidden></button>
+      </div>
+      <section class="side-note" id="sideNote" aria-label="メモ">
+        <div class="side-note-head"><span>メモ</span><button class="btn small" id="noteEdit" type="button">編集</button></div>
+        <div class="memo note-view" id="noteView"></div>
+      </section>
     </aside>
   </div>
 </div>
@@ -617,7 +635,8 @@ globalThis.TBCore = (() => {
   function collectImageIds(state) {
     const ids = new Set();
     const items = [...(state.weeks || []).flatMap((w) => w.boxes || []), ...(state.unscheduled || [])];
-    for (const b of items) {
+    // メモ欄（note）も、メモだけを持つ項目として同じく集める（入れないと、メモ欄の画像が掃除で消える）。
+    for (const b of [...items, { memo: state.note }]) {
       for (const m of String(b.memo || '').matchAll(/data-img="([^"]*)"/g)) {
         if (isImageId(m[1])) ids.add(m[1]);
       }
@@ -825,13 +844,18 @@ globalThis.TBCore = (() => {
     return true;
   }
 
+  // 長さ dur の枠の開始を、15分単位に切り下げ、24:00を超えない位置に収める。
+  function fitStart(start, dur) {
+    return Math.max(0, Math.min(Math.floor((Number(start) || 0) / SLOT) * SLOT, DAY_MIN - dur));
+  }
+
   // 一覧から外して、週の予定表の枠にする。24:00を超える場合は、収まる位置までずらす。
   function scheduleTask(state, id, week, day, start) {
     const removed = removeTask(state, id);
     if (!removed) return null;
     const t = removed.item;
     const dur = isDur(t.dur) ? t.dur : DEFAULT_DUR;
-    const s = Math.max(0, Math.min(Math.floor((Number(start) || 0) / SLOT) * SLOT, DAY_MIN - dur));
+    const s = fitStart(start, dur);
     const box = {
       id: t.id, day: clampDay(day), start: s, end: s + dur,
       title: t.title, memo: t.memo, color: t.color, done: t.done, log: Array.isArray(t.log) ? t.log : [],
@@ -852,6 +876,20 @@ globalThis.TBCore = (() => {
     }, index);
   }
 
+  // ---- 複製 ----
+
+  // 複製で写す値。完了と経過記録は写さない（複製したタスクには、まだ手を付けていないため）。
+  function copyTemplate(item) {
+    const dur = 'dur' in item ? item.dur : item.end - item.start;
+    return { title: item.title, memo: item.memo, color: item.color, dur: isDur(dur) ? dur : DEFAULT_DUR };
+  }
+
+  // 写した値から、新しい id の枠を週に作る。開始は scheduleTask と同じく収める。
+  function pasteBox(week, tpl, day, start) {
+    const s = fitStart(start, tpl.dur);
+    return createBox(week, { day, start: s, end: s + tpl.dur, title: tpl.title, memo: tpl.memo, color: tpl.color });
+  }
+
   // id から、週の枠か一覧のタスクかを引く（id は週の枠と一覧を通して重複しない）。
   function locate(state, id) {
     for (const week of state.weeks || []) {
@@ -864,15 +902,15 @@ globalThis.TBCore = (() => {
 
   // ---- 週 ----
 
-  // 版3で時刻未定の一覧（unscheduled）を加えた。版を上げたのは、版2のページが版3のデータを読んで
-  // 一覧を黙って捨てて保存しないようにするため（版2のページは「新しい版のデータ」として保存を止める）。
-  const VERSION = 3;
+  // 版3で時刻未定の一覧（unscheduled）を、版4でメモ欄（note）を加えた。版を上げたのは、古い版のページが
+  // 新しい版のデータを読んで、知らない項目を黙って捨てて保存しないようにするため（古いページは保存を止める）。
+  const VERSION = 4;
   const STATE_KEY = 'state';                 // IndexedDB の中で状態全体を置くキー
   const LEGACY_KEY = 'weekly-timebox.v1';    // 第1版が使っていた localStorage のキー
 
   function createInitialState() {
     const week = { id: newId(), name: '週1', boxes: [] };
-    return { version: VERSION, nextWeekNo: 2, currentWeekId: week.id, weeks: [week], unscheduled: [] };
+    return { version: VERSION, nextWeekNo: 2, currentWeekId: week.id, weeks: [week], unscheduled: [], note: '' };
   }
 
   function getWeek(state, id) {
@@ -1032,10 +1070,13 @@ globalThis.TBCore = (() => {
       }
     }
 
+    if (data.note !== undefined && typeof data.note !== 'string') return fail('メモ欄（note）が正しくありません。');
+    const note = data.note ?? '';
+
     const givenNo = Number.isInteger(data.nextWeekNo) ? data.nextWeekNo : 0;
     const nextWeekNo = Math.max(givenNo, maxNameNo + 1, weeks.length + 1);
     const currentWeekId = weeks.some((w) => w.id === data.currentWeekId) ? data.currentWeekId : weeks[0].id;
-    return { ok: true, state: { version: VERSION, nextWeekNo, currentWeekId, weeks, unscheduled } };
+    return { ok: true, state: { version: VERSION, nextWeekNo, currentWeekId, weeks, unscheduled, note } };
   }
 
   function parseImport(text) {
@@ -1145,7 +1186,7 @@ globalThis.TBCore = (() => {
     createBox, updateBox, moveBox, removeBox, restoreBox, dayTotals, layoutDay,
     addLog, updateLog, removeLog, restoreLog, formatLogTime,
     addUnscheduled, updateTask, removeTask, restoreTask, removeDoneTasks, restoreTasks, moveTask,
-    scheduleTask, unscheduleBox, locate,
+    scheduleTask, unscheduleBox, locate, copyTemplate, pasteBox,
     plainToHtml, htmlToPlain, isMemoEmpty, isBoxEmpty, dataSize, formatBytes,
     createInitialState, getWeek, addWeek, renameWeek, countBoxes, deleteWeeks,
     serialize, parseImport, rawToText, loadFromStores, saveToStore, readExternalChange,
@@ -1773,6 +1814,9 @@ globalThis.TBRich = (() => {
   const taskInput = $('taskInput');
   const clearDoneBtn = $('clearDone');
   const toggleSideBtn = $('toggleSide');
+  const sideListEl = $('sideList');
+  const sideNoteEl = $('sideNote');
+  const noteView = $('noteView');
   const totalEls = [];
   const dayCols = [];
 
@@ -1796,6 +1840,23 @@ globalThis.TBRich = (() => {
     renderToolbar(week);
     renderDays(week);
     renderSide();
+    renderNote();
+  }
+
+  // メモ欄は見るだけの表示にして、リンクを普通のクリックで開けるようにする（編集は［編集］の画面で行う）。
+  // 内容が変わったときだけ入れ直す（入れ直すと、メモ欄のスクロール位置が先頭に戻るため）。
+  let shownNote = null;
+  function renderNote() {
+    const note = state.note || '';
+    if (note === shownNote) return;
+    shownNote = note;
+    const html = R.sanitize(note);
+    if (C.isMemoEmpty(html)) {
+      noteView.replaceChildren(el('div', { class: 'note-empty', text: 'タスクに関係するリンクなどを書いておけます。［編集］で書けます。' }));
+    } else {
+      noteView.innerHTML = html;
+      hydrateImages(noteView);
+    }
   }
 
   function renderToolbar(week) {
@@ -2014,7 +2075,8 @@ globalThis.TBRich = (() => {
   // 予定表は、スクロールして見えている範囲だけを予定表の上とする（曜日の見出しの行は含めない）。
   function dropTarget(e) {
     const inside = (r) => e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
-    if (!sideEl.hidden && inside(sideEl.getBoundingClientRect())) return 'list';
+    if (inside(sideNoteEl.getBoundingClientRect())) return 'note';   // メモ欄は一覧ではないので、落としても何も変えない
+    if (!sideListEl.hidden && inside(sideEl.getBoundingClientRect())) return 'list';
     const sr = scroller.getBoundingClientRect();
     const dr = daysEl.getBoundingClientRect();
     const top = sr.top + calHead.offsetHeight;
@@ -2097,6 +2159,10 @@ globalThis.TBRich = (() => {
         return;
       }
       hideDropLine();
+      if (drag.target === 'note') {
+        ghost.hidden = true;
+        return;
+      }
       if (drag.type === 'task') {
         // 一覧から来たタスクは、影の上端をポインターの位置（15分単位に切り捨て）に置く。
         if (drag.target !== 'days') {
@@ -2138,7 +2204,7 @@ globalThis.TBRich = (() => {
     };
     const r = scroller.getBoundingClientRect();
     edgeScroll(scroller, r.top + calHead.offsetHeight, r.bottom, 12);
-    if (!sideEl.hidden && (drag.type === 'move' || drag.type === 'task')) {
+    if (!sideListEl.hidden && (drag.type === 'move' || drag.type === 'task')) {
       const lr = taskList.getBoundingClientRect();
       edgeScroll(taskList, lr.top, lr.bottom, 8);
     }
@@ -2176,6 +2242,7 @@ globalThis.TBRich = (() => {
       commit();
       return;
     }
+    if (d.type === 'move' && d.moved && d.target === 'note') return;   // メモ欄の上で離したら、元の位置のまま
     if (d.type === 'move' && d.moved && d.target === 'list') {
       C.unscheduleBox(state, currentWeek(), d.id, d.index);
       selectedId = d.id;
@@ -2414,174 +2481,19 @@ globalThis.TBRich = (() => {
   // 編集画面を開く。新規は開いた時点で枠を作り、閉じたときに中身が空なら消す。
   // 予定表の枠と、時刻未定の一覧のタスクの両方を開ける。
   // 編集画面は id と週の id だけを持ち、値は毎回 state から引く（id で、週の枠か一覧のタスクかを引く）。
-  function openEditor(opts) {
-    const week = currentWeek();
-    // 表示中の週。別のタブで週ごと消されたとき、または一覧から予定表へ移したときに変わる。
-    let weekId = week.id;
-    const isNew = opts.mode === 'new';
-    let boxId;
-    if (isNew) {
-      boxId = C.createBox(week, { day: opts.day, start: opts.start, end: opts.end }).id;
-    } else {
-      const found = C.locate(state, opts.id);
-      if (!found || (found.kind === 'week' && found.week !== week)) return;
-      boxId = opts.id;
-    }
-    const where = () => C.locate(state, boxId);
-    const getBox = () => where()?.item || null;
-    // 週の枠なら updateBox、一覧のタスクなら updateTask で変える（それぞれ、自分に無い項目は無視する）。
-    const applyPatch = (patch) => {
-      const loc = where();
-      if (!loc) return false;
-      if (loc.kind === 'week') C.updateBox(loc.week, boxId, patch);
-      else C.updateTask(state, boxId, patch);
-      return true;
-    };
-    const v = getBox();
-    selectedId = boxId;
-    render();
-
-    // ---- 上段と2段目 ----
-    const doneCheck = el('input', { type: 'checkbox', id: 'edDone', checked: v.done });
-    const titleInput = el('input', {
-      type: 'text', id: 'edTitle', class: 'ed-title', value: v.title, placeholder: 'タスク名',
-      maxLength: 200, 'aria-label': 'タスク名',
-    });
-    // 曜日の先頭の「時刻未定」を選ぶと一覧へ、一覧のタスクで曜日を選ぶと表示中の週の予定表へ移す。
-    const daySel = el('select', { id: 'edDay', 'aria-label': '曜日' }, [
-      el('option', { value: '', text: '時刻未定' }),
-      ...C.DAYS.map((d, i) => el('option', { value: String(i), text: d + '曜日' })),
-    ]);
-    const startSel = el('select', { id: 'edStart', 'aria-label': '開始' }, timeOptions(0, C.DAY_MIN - C.SLOT, null));
-    const endSel = el('select', { id: 'edEnd', 'aria-label': '終了' }, timeOptions(C.SLOT, C.DAY_MIN, null));
-    const timeGroup = el('span', { class: 'time-group' }, [startSel, el('span', { text: '〜' }), endSel]);
-    const durSel = el('select', { id: 'edDur', 'aria-label': '予定する長さ' },
-      Array.from({ length: C.DAY_MIN / C.SLOT }, (_, i) => (i + 1) * C.SLOT)
-        .map((m) => el('option', { value: String(m), text: C.formatDuration(m) })));
-    const durGroup = el('label', { class: 'dur-group' }, ['予定する長さ', durSel]);
-    const caption = el('h2', { id: 'edHeading', class: 'ed-caption' });
-    const timeError = el('span', { class: 'error-text', role: 'alert' });
-    const swatches = Object.entries(C.COLORS).map(([key, hex]) => el('input', {
-      type: 'radio', name: 'edColor', value: key, class: 'swatch', checked: key === v.color,
-      style: `--c:${hex}`, 'aria-label': COLOR_NAMES[key], title: COLOR_NAMES[key],
-    }));
-    const statusEl = el('span', { class: 'ed-status', id: 'edStatus', role: 'status', text: '変更は自動で保存されます' });
-    const setStatus = (s) => { statusEl.textContent = SAVE_STATUS[s] || ''; };
-
-    // ---- メモ ----
+  // 書式つきのメモ欄（書式のボタン・リンクの入力・貼り付けとドロップの安全化・画像）を作る。
+  // タスクの編集画面とメモ欄の編集画面で共有する。onInput は、内容が変わるたびに呼ぶ。
+  function createRichEditor({ id, label, placeholder, html, onInput }) {
     const memoEl = el('div', {
-      id: 'edMemo', class: 'memo', contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true',
-      'aria-label': 'メモ', 'data-placeholder': 'メモ（太字・色・チェックリストなどの書式や、画像を入れられます）',
+      id, class: 'memo', contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true',
+      'aria-label': label, 'data-placeholder': placeholder,
     });
-    memoEl.innerHTML = R.sanitize(v.memo);
-    hydrateImages(memoEl);
-
-    // ---- 自動保存 ----
-    // タスク名とメモは入力が0.4秒止まったら、それ以外は変えた時点で保存する。
-    let titleDirty = false;
-    let memoDirty = false;
-    let timer = 0;
-    let removedOnClose = null;   // 空のまま閉じて消した新規の枠（経過記録の「元に戻す」で戻すため）
-    // この編集画面で変えた項目。別のタブの変更を受けたとき、この項目だけを手元の値で上書きする。
-    const touched = new Set();
-    const memoValue = () => {
-      const html = R.sanitize(memoEl.innerHTML);
-      return C.isMemoEmpty(html) ? '' : html;
+    const setHtml = (h) => {
+      memoEl.innerHTML = R.sanitize(h);
+      hydrateImages(memoEl);
     };
-    // 待たせているタスク名とメモを state に反映する（保存はしない）。反映したら true。
-    const applyPending = () => {
-      clearTimeout(timer);
-      timer = 0;
-      if (!titleDirty && !memoDirty) return false;
-      if (!getBox()) return false;
-      const patch = {};
-      if (titleDirty) patch.title = titleInput.value.trim();
-      if (memoDirty) patch.memo = memoValue();
-      titleDirty = false;
-      memoDirty = false;
-      for (const k of Object.keys(patch)) touched.add(k);
-      applyPatch(patch);
-      return true;
-    };
-    const flush = () => {
-      if (applyPending()) commit();
-    };
-    const schedule = () => {
-      setStatus(saveBlocked ? 'blocked' : 'saving');
-      clearTimeout(timer);
-      timer = setTimeout(flush, 400);
-    };
-    const markMemo = () => {
-      memoDirty = true;
-      schedule();
-    };
-    const applyNow = (patch) => {
-      if (!getBox()) return;
-      for (const k of Object.keys(patch)) touched.add(k);
-      applyPatch(patch);
-      commit();
-    };
-    // 置き場所（予定表か一覧か）に合わせて、見出し・曜日・時刻か長さの欄を state の値で表示する。
-    const syncPlace = () => {
-      const loc = where();
-      if (!loc) return;
-      const inList = loc.kind === 'list';
-      caption.textContent = inList ? '時刻未定のタスク' : isNew ? '新しいタスク' : 'タスクの編集';
-      timeGroup.hidden = inList;
-      durGroup.hidden = !inList;
-      timeError.textContent = '';
-      if (inList) {
-        daySel.value = '';
-        durSel.value = String(loc.item.dur);
-      } else {
-        daySel.value = String(loc.item.day);
-        startSel.value = String(loc.item.start);
-        endSel.value = String(loc.item.end);
-      }
-    };
-    titleInput.addEventListener('input', () => {
-      titleDirty = true;
-      schedule();
-    });
-    doneCheck.addEventListener('change', () => applyNow({ done: doneCheck.checked }));
-    daySel.addEventListener('change', () => {
-      const loc = where();
-      if (!loc) return;
-      if (daySel.value !== '' && loc.kind === 'week') {
-        applyNow({ day: Number(daySel.value) });
-        return;
-      }
-      if (daySel.value === '' && loc.kind === 'week') {
-        // 予定表の枠を一覧の先頭へ。長さは枠の長さを引き継ぐ。
-        C.unscheduleBox(state, loc.week, boxId, 0);
-        touched.add('place').add('dur');
-      } else if (daySel.value !== '' && loc.kind === 'list') {
-        // 一覧のタスクを、表示中の週の 9:00 から予定する長さの枠にする。
-        const w = currentWeek();
-        weekId = w.id;
-        C.scheduleTask(state, boxId, w, Number(daySel.value), 540);
-        touched.add('place').add('day').add('start').add('end');
-      } else {
-        return;
-      }
-      selectedId = boxId;
-      commit();
-      syncPlace();
-    });
-    durSel.addEventListener('change', () => applyNow({ dur: Number(durSel.value) }));
-    const onTimeChange = () => {
-      const start = Number(startSel.value);
-      const end = Number(endSel.value);
-      if (end > start) {
-        timeError.textContent = '';
-        applyNow({ start, end });
-      } else {
-        timeError.textContent = '終了は開始より後の時刻にしてください（時刻はまだ反映していません）。';
-      }
-    };
-    startSel.addEventListener('change', onTimeChange);
-    endSel.addEventListener('change', onTimeChange);
-    for (const sw of swatches) sw.addEventListener('change', () => applyNow({ color: sw.value }));
+    setHtml(html);
+    const markMemo = () => onInput();
 
     // ---- メモの書式 ----
     const selectionInMemo = () => {
@@ -2889,6 +2801,182 @@ globalThis.TBRich = (() => {
       if (!insertClean(dt.getData('text/html'), dt.getData('text/plain'))) insertImages(filesOf(dt));
     });
 
+    return {
+      memoEl, toolbar, colorRow, linkRow, setHtml,
+      value: () => {
+        const h = R.sanitize(memoEl.innerHTML);
+        return C.isMemoEmpty(h) ? '' : h;
+      },
+      // document に付けた選択の変化の監視を外す（閉じるときに呼ぶ）。
+      destroy: () => document.removeEventListener('selectionchange', updatePressed),
+    };
+  }
+
+  function openEditor(opts) {
+    const week = currentWeek();
+    // 表示中の週。別のタブで週ごと消されたとき、または一覧から予定表へ移したときに変わる。
+    let weekId = week.id;
+    const isNew = opts.mode === 'new';
+    let boxId;
+    if (isNew) {
+      boxId = C.createBox(week, { day: opts.day, start: opts.start, end: opts.end }).id;
+    } else {
+      const found = C.locate(state, opts.id);
+      if (!found || (found.kind === 'week' && found.week !== week)) return;
+      boxId = opts.id;
+    }
+    const where = () => C.locate(state, boxId);
+    const getBox = () => where()?.item || null;
+    // 週の枠なら updateBox、一覧のタスクなら updateTask で変える（それぞれ、自分に無い項目は無視する）。
+    const applyPatch = (patch) => {
+      const loc = where();
+      if (!loc) return false;
+      if (loc.kind === 'week') C.updateBox(loc.week, boxId, patch);
+      else C.updateTask(state, boxId, patch);
+      return true;
+    };
+    const v = getBox();
+    selectedId = boxId;
+    render();
+
+    // ---- 上段と2段目 ----
+    const doneCheck = el('input', { type: 'checkbox', id: 'edDone', checked: v.done });
+    const titleInput = el('input', {
+      type: 'text', id: 'edTitle', class: 'ed-title', value: v.title, placeholder: 'タスク名',
+      maxLength: 200, 'aria-label': 'タスク名',
+    });
+    // 曜日の先頭の「時刻未定」を選ぶと一覧へ、一覧のタスクで曜日を選ぶと表示中の週の予定表へ移す。
+    const daySel = el('select', { id: 'edDay', 'aria-label': '曜日' }, [
+      el('option', { value: '', text: '時刻未定' }),
+      ...C.DAYS.map((d, i) => el('option', { value: String(i), text: d + '曜日' })),
+    ]);
+    const startSel = el('select', { id: 'edStart', 'aria-label': '開始' }, timeOptions(0, C.DAY_MIN - C.SLOT, null));
+    const endSel = el('select', { id: 'edEnd', 'aria-label': '終了' }, timeOptions(C.SLOT, C.DAY_MIN, null));
+    const timeGroup = el('span', { class: 'time-group' }, [startSel, el('span', { text: '〜' }), endSel]);
+    const durSel = el('select', { id: 'edDur', 'aria-label': '予定する長さ' },
+      Array.from({ length: C.DAY_MIN / C.SLOT }, (_, i) => (i + 1) * C.SLOT)
+        .map((m) => el('option', { value: String(m), text: C.formatDuration(m) })));
+    const durGroup = el('label', { class: 'dur-group' }, ['予定する長さ', durSel]);
+    const caption = el('h2', { id: 'edHeading', class: 'ed-caption' });
+    const timeError = el('span', { class: 'error-text', role: 'alert' });
+    const swatches = Object.entries(C.COLORS).map(([key, hex]) => el('input', {
+      type: 'radio', name: 'edColor', value: key, class: 'swatch', checked: key === v.color,
+      style: `--c:${hex}`, 'aria-label': COLOR_NAMES[key], title: COLOR_NAMES[key],
+    }));
+    const statusEl = el('span', { class: 'ed-status', id: 'edStatus', role: 'status', text: '変更は自動で保存されます' });
+    const setStatus = (s) => { statusEl.textContent = SAVE_STATUS[s] || ''; };
+
+    // ---- メモ ----
+    const rich = createRichEditor({
+      id: 'edMemo', label: 'メモ', placeholder: 'メモ（太字・色・チェックリストなどの書式や、画像を入れられます）',
+      html: v.memo, onInput: () => markMemo(),
+    });
+    const { memoEl, toolbar, colorRow, linkRow } = rich;
+
+    // ---- 自動保存 ----
+    // タスク名とメモは入力が0.4秒止まったら、それ以外は変えた時点で保存する。
+    let titleDirty = false;
+    let memoDirty = false;
+    let timer = 0;
+    let removedOnClose = null;   // 空のまま閉じて消した新規の枠（経過記録の「元に戻す」で戻すため）
+    // この編集画面で変えた項目。別のタブの変更を受けたとき、この項目だけを手元の値で上書きする。
+    const touched = new Set();
+    const memoValue = () => rich.value();
+    // 待たせているタスク名とメモを state に反映する（保存はしない）。反映したら true。
+    const applyPending = () => {
+      clearTimeout(timer);
+      timer = 0;
+      if (!titleDirty && !memoDirty) return false;
+      if (!getBox()) return false;
+      const patch = {};
+      if (titleDirty) patch.title = titleInput.value.trim();
+      if (memoDirty) patch.memo = memoValue();
+      titleDirty = false;
+      memoDirty = false;
+      for (const k of Object.keys(patch)) touched.add(k);
+      applyPatch(patch);
+      return true;
+    };
+    const flush = () => {
+      if (applyPending()) commit();
+    };
+    const schedule = () => {
+      setStatus(saveBlocked ? 'blocked' : 'saving');
+      clearTimeout(timer);
+      timer = setTimeout(flush, 400);
+    };
+    const markMemo = () => {
+      memoDirty = true;
+      schedule();
+    };
+    const applyNow = (patch) => {
+      if (!getBox()) return;
+      for (const k of Object.keys(patch)) touched.add(k);
+      applyPatch(patch);
+      commit();
+    };
+    // 置き場所（予定表か一覧か）に合わせて、見出し・曜日・時刻か長さの欄を state の値で表示する。
+    const syncPlace = () => {
+      const loc = where();
+      if (!loc) return;
+      const inList = loc.kind === 'list';
+      caption.textContent = inList ? '時刻未定のタスク' : isNew ? '新しいタスク' : 'タスクの編集';
+      timeGroup.hidden = inList;
+      durGroup.hidden = !inList;
+      timeError.textContent = '';
+      if (inList) {
+        daySel.value = '';
+        durSel.value = String(loc.item.dur);
+      } else {
+        daySel.value = String(loc.item.day);
+        startSel.value = String(loc.item.start);
+        endSel.value = String(loc.item.end);
+      }
+    };
+    titleInput.addEventListener('input', () => {
+      titleDirty = true;
+      schedule();
+    });
+    doneCheck.addEventListener('change', () => applyNow({ done: doneCheck.checked }));
+    daySel.addEventListener('change', () => {
+      const loc = where();
+      if (!loc) return;
+      if (daySel.value !== '' && loc.kind === 'week') {
+        applyNow({ day: Number(daySel.value) });
+        return;
+      }
+      if (daySel.value === '' && loc.kind === 'week') {
+        // 予定表の枠を一覧の先頭へ。長さは枠の長さを引き継ぐ。
+        C.unscheduleBox(state, loc.week, boxId, 0);
+        touched.add('place').add('dur');
+      } else if (daySel.value !== '' && loc.kind === 'list') {
+        // 一覧のタスクを、表示中の週の 9:00 から予定する長さの枠にする。
+        const w = currentWeek();
+        weekId = w.id;
+        C.scheduleTask(state, boxId, w, Number(daySel.value), 540);
+        touched.add('place').add('day').add('start').add('end');
+      } else {
+        return;
+      }
+      selectedId = boxId;
+      commit();
+      syncPlace();
+    });
+    durSel.addEventListener('change', () => applyNow({ dur: Number(durSel.value) }));
+    const onTimeChange = () => {
+      const start = Number(startSel.value);
+      const end = Number(endSel.value);
+      if (end > start) {
+        timeError.textContent = '';
+        applyNow({ start, end });
+      } else {
+        timeError.textContent = '終了は開始より後の時刻にしてください（時刻はまだ反映していません）。';
+      }
+    };
+    startSel.addEventListener('change', onTimeChange);
+    endSel.addEventListener('change', onTimeChange);
+    for (const sw of swatches) sw.addEventListener('change', () => applyNow({ color: sw.value }));
+
     // ---- 経過記録 ----
     const logCount = el('span', { class: 'log-count' });
     const logList = el('div', { id: 'edLogList', class: 'log-list' });
@@ -3091,7 +3179,7 @@ globalThis.TBRich = (() => {
     const onClose = (reason) => {
       if (reason !== 'external') flush();
       clearTimeout(timer);
-      document.removeEventListener('selectionchange', updatePressed);
+      rich.destroy();
       pendingFlush = null;
       onSaveStatus = null;
       editor = null;
@@ -3241,8 +3329,7 @@ globalThis.TBRich = (() => {
       const box = loc.item;
       if (!touched.has('title') && !titleDirty && titleInput.value !== box.title) titleInput.value = box.title;
       if (!touched.has('memo') && !memoDirty && box.memo !== shownMemo) {
-        memoEl.innerHTML = R.sanitize(box.memo);
-        hydrateImages(memoEl);
+        rich.setHtml(box.memo);
         shownMemo = box.memo;
       }
       if (!touched.has('done')) doneCheck.checked = box.done;
@@ -3283,6 +3370,44 @@ globalThis.TBRich = (() => {
     return root.querySelector('#' + CSS.escape(id));
   }
 
+  // ---- 複製（Ctrl+C・Ctrl+V） ----
+
+  // 覚えたタスクは、このタブの中だけで使う（OS のクリップボードから読むと、ブラウザーが許可を求める画面を出すため）。
+  let clip = null;          // { kind: 'week' | 'list', title, memo, color, dur, day, start }
+  let lastPointer = null;   // 貼る先を決めるための、最後のポインターの位置
+  document.addEventListener('pointermove', (e) => {
+    lastPointer = { clientX: e.clientX, clientY: e.clientY };
+  }, { passive: true });
+  const titleOrDefault = (title) => title || 'タスク名なし';
+
+  function copyItem(id) {
+    const loc = C.locate(state, id);
+    if (!loc) return;
+    clip = { kind: loc.kind, ...C.copyTemplate(loc.item), day: loc.item.day, start: loc.item.start };
+    showToast(`「${titleOrDefault(clip.title)}」をコピーしました`);
+  }
+
+  // 貼る先はポインターの位置で決める。予定表の上ならその曜日・時刻、一覧の上ならその位置。
+  // どちらでもなければ、元が枠なら表示中の週の元と同じ曜日・時刻、元が一覧のタスクなら一覧の先頭。
+  function pasteClip() {
+    const target = lastPointer ? dropTarget(lastPointer) : null;
+    let item;
+    if (target === 'days') {
+      const p = pointToSlot(lastPointer);
+      item = C.pasteBox(currentWeek(), clip, p.day, p.min);
+    } else if (target === 'list') {
+      item = C.addUnscheduled(state, clip, listIndexAt(lastPointer));
+    } else if (clip.kind === 'week') {
+      item = C.pasteBox(currentWeek(), clip, clip.day, clip.start);
+    } else {
+      item = C.addUnscheduled(state, clip, 0);
+    }
+    // 隠れている一覧に入れた複製は選ばない（見えないタスクを Delete で消さないため）。
+    selectedId = sideListEl.hidden && C.locate(state, item.id)?.kind === 'list' ? null : item.id;
+    commit();
+    showToast(`「${titleOrDefault(item.title)}」を貼り付けました`);
+  }
+
   // ---- キーボード ----
 
   const isTyping = (t) => t instanceof Element && !!t.closest('input, textarea, select, [contenteditable]');
@@ -3298,6 +3423,19 @@ globalThis.TBRich = (() => {
       return;
     }
     if (isTyping(e.target)) return;
+    // 画面の文字を選んでいるときの Ctrl+C は、ブラウザーの文字のコピーのままにする。
+    const mod = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey;
+    const key = e.key.toLowerCase();
+    if (mod && key === 'c' && selectedId && getSelection().isCollapsed) {
+      e.preventDefault();
+      copyItem(selectedId);
+      return;
+    }
+    if (mod && key === 'v' && clip) {
+      e.preventDefault();
+      pasteClip();
+      return;
+    }
     if (e.key === 'Escape') {
       if (drag) {
         endDrag();
@@ -3369,8 +3507,9 @@ globalThis.TBRich = (() => {
 
   // 一覧の表示・非表示は見た目の好みなので、保存データには入れず localStorage に覚える。
   const SIDE_HIDDEN_KEY = 'weekly-timebox.ui.sideHidden';
+  // 隠すのは一覧の部分だけで、メモ欄はいつも表示する。
   function setSideHidden(hidden, save) {
-    sideEl.hidden = hidden;
+    sideListEl.hidden = hidden;
     // 隠したタスクを選んだままにすると、見えないタスクを Delete で消したり Enter で開いたりできてしまう。
     if (hidden && selectedId && C.locate(state, selectedId)?.kind === 'list') setSelected(null);
     toggleSideBtn.setAttribute('aria-pressed', hidden ? 'false' : 'true');
@@ -3387,7 +3526,71 @@ globalThis.TBRich = (() => {
       return false;
     }
   })(), false);
-  toggleSideBtn.addEventListener('click', () => setSideHidden(!sideEl.hidden, true));
+  toggleSideBtn.addEventListener('click', () => setSideHidden(!sideListEl.hidden, true));
+
+  // ---- メモ欄の編集画面 ----
+
+  // 開いている間だけ値を持つ。別のタブの変更を受けたときに、手元の内容を重ねるか、新しい内容を出すかに使う。
+  let noteEditor = null;
+  function openNoteEditor() {
+    let timer = 0;
+    let pending = false;   // 書いたが、まだ state に入れていない
+    const statusEl = el('span', { class: 'ed-status', role: 'status', text: '変更は自動で保存されます' });
+    const setStatus = (st) => { statusEl.textContent = SAVE_STATUS[st] || ''; };
+    const flush = () => {
+      clearTimeout(timer);
+      timer = 0;
+      if (!pending) return;
+      pending = false;
+      state.note = rich.value();
+      synced = state.note;
+      commit();
+    };
+    const rich = createRichEditor({
+      id: 'noteMemo', label: 'メモ', html: state.note,
+      placeholder: 'タスクに関係するリンクなどを書いておけます（太字・色・チェックリストなどの書式や、画像も入れられます）',
+      onInput: () => {
+        pending = true;
+        setStatus(saveBlocked ? 'blocked' : 'saving');
+        clearTimeout(timer);
+        timer = setTimeout(flush, 400);
+      },
+    });
+    // 最後に保存データと同期した内容。手元の内容がこれと違えば、まだ同期していない編集がある。
+    let synced = rich.value();
+    const closeBtn = el('button', { type: 'button', class: 'btn primary', id: 'noteClose', text: '閉じる' });
+    const xBtn = el('button', { type: 'button', class: 'icon-btn ed-x', title: '閉じる（Esc）', 'aria-label': '閉じる', text: '×' });
+    const dialog = el('div', { class: 'dialog editor note-editor', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'noteHeading' }, [
+      el('div', { class: 'ed-head' }, [el('h2', { id: 'noteHeading', text: 'メモ' }), xBtn]),
+      el('section', { class: 'memo-pane', 'aria-label': 'メモ' }, [rich.toolbar, rich.colorRow, rich.linkRow, rich.memoEl]),
+      el('div', { class: 'ed-foot' }, [statusEl, el('span', { class: 'spacer' }), closeBtn]),
+    ]);
+    const onClose = () => {
+      flush();
+      rich.destroy();
+      pendingFlush = null;
+      onSaveStatus = null;
+      noteEditor = null;
+    };
+    const handle = openModal(dialog, () => handle.close(), onClose);
+    closeBtn.addEventListener('click', () => handle.close());
+    xBtn.addEventListener('click', () => handle.close());
+    // 別のタブで保存された内容を受けたとき、手元の内容を重ねて保存し返すことはしない
+    // （開いたままの画面の古い内容で、別のタブで後から書かれた内容を上書きしないため。同じ内容の保存の応酬も起きない）。
+    // まだ保存していない入力は、0.4秒後の保存（flush）で、受けた新しい状態の上に保存される。
+    noteEditor = {
+      // まだ保存していない入力が無ければ、新しい状態の内容を出す（あれば、その入力を消さないよう出さない）。
+      refresh() {
+        if (rich.value() !== synced || state.note === synced) return;
+        rich.setHtml(state.note);
+        synced = rich.value();
+      },
+    };
+    pendingFlush = flush;
+    onSaveStatus = setStatus;
+    rich.memoEl.focus();
+  }
+  $('noteEdit').addEventListener('click', openNoteEditor);
 
   // タスク名を書いて Enter で一覧の先頭に足す。続けて足せるよう、入力欄にフォーカスを残す。
   taskInput.addEventListener('keydown', (e) => {
@@ -3622,6 +3825,7 @@ globalThis.TBRich = (() => {
     // ファイルの中のメモは誰が書いたか分からないので、許可した書式だけに安全化してから使う。
     for (const w of r.state.weeks) for (const b of w.boxes) b.memo = R.sanitize(b.memo);
     for (const t of r.state.unscheduled) t.memo = R.sanitize(t.memo);
+    r.state.note = R.sanitize(r.state.note);
     // 時刻未定の一覧も置き換わることが分かるように、件数に含める。
     const counts = (s) => `${s.weeks.length}週・${C.countBoxes(s, s.weeks.map((w) => w.id))}件・時刻未定${s.unscheduled.length}件`;
     confirmDialog({
@@ -3721,7 +3925,7 @@ globalThis.TBRich = (() => {
     const keepId = state.currentWeekId;
     if (drag) endDrag();
     // 編集画面は開いたままにする（入力中の内容は下で新しい状態に重ねる）。ほかの画面は閉じる。
-    if (modal && !editor) modal.close('external');
+    if (modal && !editor && !noteEditor) modal.close('external');
     if (!weekNameInput.hidden) {
       weekNameInput.hidden = true;
       weekNameBtn.hidden = false;
@@ -3741,6 +3945,7 @@ globalThis.TBRich = (() => {
     if (merged === 'layered') persist();
     render();
     if (editor) editor.refresh();
+    if (noteEditor) noteEditor.refresh();
     if (!toastHasAction()) {
       showToast(merged === 'gone' ? '開いていたタスクが、別のタブで削除されました' : '別のタブでの変更を読み込みました');
     }
